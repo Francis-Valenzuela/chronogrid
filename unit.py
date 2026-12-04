@@ -6,7 +6,7 @@ from settings import GRID_OFFSET_X, GRID_OFFSET_Y, TILE_SIZE, CHARACTERS_DIR
 
 # 3. Unit Class (Integrated Sprite Sheet Slicer + Single Image Fallback)
 class Unit:
-    def __init__(self, name, x, y, is_player=True, gender="Male", level=5, max_hp=60, attack=16):
+    def __init__(self, name, x, y, is_player=True, gender="Male", level=1, max_hp= 100, attack=10):
         self.name = name
         self.x = x
         self.y = y
@@ -15,10 +15,21 @@ class Unit:
 
         self.is_player = is_player
         self.gender = gender
+
+        self.level = level
+        self.exp = 0
+        self.exp_to_next_level = 100
+
         self.max_hp = max_hp
         self.hp = self.max_hp
         self.attack_power = attack
-        self.level = level
+        self.skill_power = 0
+        self.defense = 0
+
+        self.upgrade_points = 0
+
+        self.weapon = None
+        self.armor = None
 
         self.is_moving = False
         self.is_attacking = False

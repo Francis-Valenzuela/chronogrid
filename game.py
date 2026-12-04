@@ -2,6 +2,7 @@ import pygame
 import sys
 import os
 import math
+import time
 from settings import *
 from pathfinder import Pathfinder
 from grid_map import GridMap
@@ -31,6 +32,9 @@ class ChronoGridGame:
 
         self.grid_map = None
         self.player = None
+        self.recovery_start_time = None
+        self.is_recovering = False
+        self.player_last_regen_time = time.monotonic()
         self.enemy = None
         self.units = []
         self.command_log = ["[SYSTEM] I-explore ang mundo at palakasin ang mandirigma!"]
@@ -42,6 +46,7 @@ class ChronoGridGame:
         self.inventory = Inventory()
         self.explored_tiles = set()  
         self.pending_tile_event = None
+        self.tile_encounters = {}
 
         self.undo_stack = []
 
@@ -103,10 +108,59 @@ class ChronoGridGame:
 
     def init_game(self, gender):
         self.selected_gender = gender
-        self.player = Unit("Paladin Knight" if gender == "Male" else "Valkyrie Knight", 1, 1, is_player=True,
-                           gender=gender, level=5, max_hp=60, attack=16)
+        self.tile_encounters = {}
+        self.player = Unit(
+            "Paladin Knight" if gender == "Male" else "Valkyrie Knight",
+            1, 1,
+            is_player=True,
+            gender=gender,
+            level=1,
+            max_hp=100,
+            attack=10
+        )
         self.load_map(1)
         self.game_state = "OVERWORLD"
+
+    def gain_exp(self, amount):
+        self.player.exp += amount
+
+        self.command_log.append(f"[EXP GAIN] You gained {amount} EXP, Explore more to Level Up!")
+
+        while self.player.exp >= self.player.exp_to_next_level:
+            self.player.exp -= self.player.exp_to_next_level
+            self.player.level += 1
+            self.player.upgrade_points += 1
+            self.player.exp_to_next_level = int(self.player.exp_to_next_level * 1.5)
+            self.command_log.append(f"[LEVEL UP] Congratulations! {self.player.name} is now Level {self.player.level}!")
+
+        if self.player.upgrade_points > 0:
+            self.game_state = "LEVEL_UP"
+
+    def upgrade_player(self, choice):
+        if self.player.upgrade_points <= 0:
+            return
+
+        if choice == "melee":
+            self.player.attack_power += 5
+            self.command_log.append(f"[UPGRADE] You've Upgraded Melee Attack! +5 Melee Power")
+
+        elif choice == "skills":
+            self.player.skill_power += 5
+            self.command_log.append(f"[UPGRADE] You've Upgraded Skill Power! +5 Skill Power")
+        elif choice == "defense":
+            self.player.max_hp += 20
+            self.player.hp += 20
+            self.command_log.append(f"[UPGRADE] Maximum HP +20!")
+        else:
+            return
+
+        self.player.upgrade_points -= 1
+
+        if self.player.upgrade_points > 0:
+            self.game_state = "LEVEL_UP"
+        else:
+            self.game_state = "OVERWORLD"
+
 
     def load_map(self, map_id):
         self.current_map_id = map_id
@@ -197,15 +251,26 @@ class ChronoGridGame:
 
         self.current_state = "PLAYER_TURN"
     def leave_battle(self):
+        tile_key = (
+            self.current_map_id,
+            self.player.x,
+            self.player.y
+        )
+
+        if tile_key in self.tile_encounters:
+            encounter = self.tile_encounters[tile_key]
+
+            if encounter["type"] == "enemy" and not encounter["defeated"]:
+                encounter["last_regen_time"] = time.monotonic()
+
         self.game_state = "OVERWORLD"
         self.enemy = None
         self.units = [self.player]
-
         self.winner = None
         self.current_state = "PLAYER_TURN"
-
+        self.player_last_regen_time = time.monotonic()
         self.player.set_position(self.player.x, self.player.y)
-        self.command_log.append("[BATTLE] Battle Retreat: Back to the Overworld!")
+        self.command_log.append("[BATTLE] You retreated! Recover and Proceed to Battle when ready.")
 
     def respawn_or_next_map(self, next_map_id):
         target_theme = MAP_THEMES[next_map_id]
@@ -232,34 +297,70 @@ class ChronoGridGame:
         tile = self.pending_tile_event
         self.pending_tile_event = None
 
-        if tile in self.explored_tiles:
+        tile_key = (self.current_map_id, tile[0], tile[1])
+        saved_encounter = self.tile_encounters.get(tile_key)
+
+        if saved_encounter:
+            if saved_encounter["type"] == "enemy":
+                if not saved_encounter["defeated"]:
+                    self.enemy = saved_encounter["enemy"]
+                    saved_encounter["last_regen_time"] = None
+                    self.units = [self.player, self.enemy]
+                    self.enter_battle_scene()
+                return
             return
-        
         self.explored_tiles.add(tile)
         event_type = self.encounter_manager.get_random_encounter()
+
         if event_type == "enemy":
             self.spawn_enemy()
 
         elif event_type == "chest":
             self.open_chest()
+            self.tile_encounters[tile_key] = {
+                "type": "chest",
+                "Collected": True
+            }
 
         elif event_type == "special":
             self.rare_item_drop()
-
+            self.tile_encounters[tile_key] = {
+                "type": "special",
+                "collected": True
+            }
         else:
-            self.command_log.append("[EXPLORE MORE] Nothing found here, keep exploring!")
+            self.tile_encounters[tile_key] = {
+            "type": "nothing"
+        }
+        self.command_log.append(
+            "[EXPLORE MORE] Nothing found here, keep exploring!"
+        )
+
     def spawn_enemy(self):
         theme = MAP_THEMES[self.current_map_id]
+        tile_key = (self.current_map_id, self.player.x, self.player.y)
 
-        self.enemy = Unit(
-            theme["enemy_name"],
-            self.player.x,
-            self.player.y,
-            is_player=False,
-            level=theme["enemy_level"],
-            max_hp=theme["enemy_hp"],
-            attack=theme["enemy_atk"]
-        )
+        saved_encounter = self.tile_encounters.get(tile_key)
+
+        if saved_encounter and saved_encounter["type"] == "enemy":
+            self.enemy = saved_encounter["enemy"]
+        else:
+            self.enemy = Unit(
+                        theme["enemy_name"],
+                        self.player.x,
+                        self.player.y,
+                        is_player=False,
+                        level=theme["enemy_level"],
+                        max_hp=theme["enemy_hp"],
+                        attack=theme["enemy_atk"]
+                    )
+            self.tile_encounters[tile_key] = {
+                "type" : "enemy",
+                "enemy": self.enemy,
+                "defeated": False,
+                "last_regen_time": None
+            }
+
         self.units = [self.player, self.enemy]
         self.command_log.append(f"[ENEMY SPOTTED] A {self.enemy.name} has appeared, prepare for battle!")
         self.enter_battle_scene()
@@ -304,19 +405,28 @@ class ChronoGridGame:
             if self.game_state == "START_MENU":
                 self.handle_start_menu_events()
                 self.render_start_menu()
+
             elif self.game_state == "SELECTION":
                 self.handle_selection_events()
                 self.render_selection_screen()
+
             elif self.game_state == "OVERWORLD":
                 self.handle_overworld_events()
                 self.update_overworld()
+                self.update_recovery()
                 self.render_overworld()
+
             elif self.game_state == "BATTLE":
                 self.handle_battle_events()
 
                 if self.game_state == "BATTLE":
                     self.update_battle()
-                    self.render_battle()
+                    if self.game_state == "BATTLE":
+                        self.render_battle()
+
+            elif self.game_state == "LEVEL_UP":
+                self.handle_level_up_events()
+                self.render_level_up()
             self.clock.tick(60)
 
     def handle_start_menu_events(self):
@@ -534,6 +644,7 @@ class ChronoGridGame:
 
     def update_overworld(self):
         self.player.update_animation()
+        self.update_passive_regeneration()
         self.resolve_title_event()
 
     def render_overworld(self):
@@ -655,6 +766,55 @@ class ChronoGridGame:
                             elif 490 <= pos[1] <= 540:
                                 self.leave_battle()
 
+    def handle_level_up_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                mouse_pos = pygame.mouse.get_pos()
+
+                melee_button = pygame.Rect(300, 300, 160, 60)
+                skills_button = pygame.Rect(495, 300, 160, 60)
+                health_button = pygame.Rect(690, 300, 160, 60)
+
+                if melee_button.collidepoint(mouse_pos):
+                    self.upgrade_player("melee")
+                elif skills_button.collidepoint(mouse_pos):
+                    self.upgrade_player("skills")
+                elif health_button.collidepoint(mouse_pos):
+                    self.upgrade_player("defense")
+
+    def render_level_up(self):
+        self.screen.fill((20, 25, 45))
+
+        title = FONT_TITLE.render("LEVEL UP!", True, (255,215,0))
+        self.screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 130))
+
+        level_text = FONT_BOLD.render(f"Current Level: {self.player.level}", True, WHITE)
+        self.screen.blit(level_text, (WIDTH // 2 - level_text.get_width() // 2, 210))
+
+        points_text = FONT_BOLD.render(f"Upgrade Points: {self.player.upgrade_points}", True, WHITE)
+        self.screen.blit(points_text, (WIDTH // 2 - points_text.get_width() // 2, 250))
+
+        buttons = [
+            (pygame.Rect(300, 300, 160, 60), "Melee +5"),
+            (pygame.Rect(495, 300, 160, 60), "Skills +5"),
+            (pygame.Rect(690, 300, 160, 60), "Health +20")
+        ]
+
+        for rect, label in buttons:
+            pygame.draw.rect(self.screen, (60, 100, 160), rect, border_radius = 10)
+            text = FONT.render(label, True, WHITE)
+            self.screen.blit(
+                text, 
+                (rect.centerx - text.get_width() // 2,
+                 rect.centery - text.get_height() //2)
+            )
+        pygame.display.flip()
+
+
     def execute_battle_attack(self, skill):
         dmg = 0
         self.screen_flash_timer = 12
@@ -682,15 +842,28 @@ class ChronoGridGame:
         if self.enemy.hp <= 0:
             self.enemy.hp = 0
             self.winner = "PLAYER"
-            self.player.level += 1
-            self.player.attack_power += 3
-            self.player.max_hp += 15
+
+            tile_key = (
+                self.current_map_id,
+                self.player.x,
+                self.player.y
+            )
+
+            if tile_key in self.tile_encounters:
+                self.tile_encounters[tile_key]["defeated"] = True
+
             self.player.hp = self.player.max_hp
+
+            exp_reward = 50
+            self.gain_exp(exp_reward)
+
             drop = get_enemy_drop(self.enemy.name)
-            if drop: 
+
+            if drop:
                 self.inventory.add_item(drop)
-                self.command_log.append(f"[LOOT] Nakakuha ka ng {drop} mula sa kalaban!")
-            self.command_log.append(f"[VICTORY] Level Up! Lvl {self.player.level} na ikaw!")
+                self.command_log.append(f"[ENEMY LOOT] Enemy {drop} have been Dropped, Check Your Inventory to See")
+            self.command_log.append("[VICTORY] Match Ended, You Won!")
+
         else:
             self.current_state = "ENEMY_TURN"
 
@@ -715,8 +888,69 @@ class ChronoGridGame:
             if self.player.hp <= 0:
                 self.player.hp = 0
                 self.winner = "ENEMY"
-                self.command_log.append("[DEFEAT] Natalo ka sa laban!")
-            self.current_state = "PLAYER_TURN"
+                self.recovery_start_time = time.monotonic()
+                self.is_recovering = True
+
+                self.enemy.hp = self.enemy.max_hp
+
+                self.command_log.append("[DEFEAT] You Lost the Match! Recover for 60 Seconds")
+                self.game_state = "OVERWORLD"
+                self.enemy = None
+                self.units = [self.player]
+                self.winner = None
+                self.current_state = "PLAYER_TURN"
+
+            else:
+                self.current_state = "PLAYER_TURN"
+                
+    def update_recovery(self):
+        if not self.is_recovering:
+            return
+
+        elapsed_time = time.monotonic() - self.recovery_start_time
+
+        if elapsed_time >= 60:
+            self.player.hp = self.player.max_hp
+            self.is_recovering = False
+            self.recovery_start_time = None
+            self.command_log.append("[RECOVER] Your Hero Finally Recovered. You can now explore again")
+
+    def update_passive_regeneration(self):
+        current_time = time.monotonic()
+
+        if not self.is_recovering and self.player.hp < self.player.max_hp:
+                elapsed_time = current_time - self.player_last_regen_time
+                recovered_hp = int(elapsed_time)
+        
+                if recovered_hp > 0:
+                    self.player.hp = min(
+                        self.player.hp + recovered_hp,
+                        self.player.max_hp
+                    )
+                    self.player_last_regen_time += recovered_hp
+        
+        for encounter in self.tile_encounters.values():
+            if encounter["type"] != "enemy":
+                continue
+        
+            if encounter["defeated"]:
+                continue
+        
+            enemy = encounter["enemy"]
+            last_time = encounter["last_regen_time"]
+        
+            if last_time is None:
+                continue
+        
+            elapsed_time = current_time - last_time
+            recovered_hp = int(elapsed_time)
+        
+            if recovered_hp > 0:
+                enemy.hp = min(
+                    enemy.hp + recovered_hp,
+                    enemy.max_hp
+                )
+                encounter["last_regen_time"] += recovered_hp
 
     def render_battle(self):
         self.screen.fill(BG_ARENA)
