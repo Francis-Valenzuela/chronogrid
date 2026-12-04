@@ -1,0 +1,830 @@
+import pygame
+import sys
+import os
+import math
+from settings import *
+from pathfinder import Pathfinder
+from grid_map import GridMap
+from unit import Unit
+from floating_text import FloatingText
+from encounter_manager import EncounterManager
+from inventory import Inventory
+from loots import get_enemy_drop
+import random
+
+# 5. Main Game Engine
+class ChronoGridGame:
+    def __init__(self):
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        pygame.display.set_caption("ChronoGrid: Multi-Map Portal RPG")
+        self.clock = pygame.time.Clock()
+
+        self.game_state = "START_MENU"
+        btn_w, btn_h = 260, 64
+        center_x = WIDTH // 2 - btn_w // 2
+        self.start_btn_rect = pygame.Rect(center_x, HEIGHT // 2 - 10, btn_w, btn_h)
+        self.exit_btn_rect = pygame.Rect(center_x, HEIGHT // 2 + 75, btn_w, btn_h)
+
+        self.selected_gender = "Male"
+        self.selected_skill = "Slash"
+        self.current_map_id = 1
+
+        self.grid_map = None
+        self.player = None
+        self.enemy = None
+        self.units = []
+        self.command_log = ["[SYSTEM] I-explore ang mundo at palakasin ang mandirigma!"]
+        self.floating_texts = []
+        self.current_state = "PLAYER_TURN"
+        self.winner = None
+        self.screen_flash_timer = 0
+        self.encounter_manager = EncounterManager()
+        self.inventory = Inventory()
+        self.explored_tiles = set()  
+        self.pending_tile_event = None
+
+        self.undo_stack = []
+
+        # Load character previews for the selection screen.
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        # Load character selection background
+        bg_path = os.path.join(script_dir, "assets/backgrounds/battle-background-sunny-hillsx4.png")
+
+        self.selection_background = None
+
+        #Battle Field Background
+        self.battle_attack_bg = None
+
+        if os.path.exists(bg_path):
+            bg_image = pygame.image.load(bg_path).convert()
+
+            # Resize while keeping the original aspect ratio
+            scale = max(WIDTH / bg_image.get_width(),
+                        HEIGHT / bg_image.get_height())
+
+            new_width = int(bg_image.get_width() * scale)
+            new_height = int(bg_image.get_height() * scale)
+
+            bg_image = pygame.transform.scale(
+                bg_image, (new_width, new_height)
+            )
+
+            # Crop the center to fit the game window
+            crop_x = (new_width - WIDTH) // 2
+            crop_y = (new_height - HEIGHT) // 2
+
+            self.selection_background = bg_image.subsurface(
+                pygame.Rect(crop_x, crop_y, WIDTH, HEIGHT)
+            ).copy()
+
+        self.selection_sprites = {}
+
+        for gender, filename in (
+                ("Male", "male_knight_sheet.png"),
+                ("Female", "female_knight_sheet.png"),
+        ):
+            image_path = os.path.join(CHARACTERS_DIR, filename)
+
+            if os.path.exists(image_path):
+                try:
+                    sheet = pygame.image.load(image_path).convert_alpha()
+
+                    # Row 2 = front-facing, column 0 = idle
+                    frame = sheet.subsurface(
+                        pygame.Rect(0, 2 * 64, 64, 64)
+                    )
+
+                    self.selection_sprites[gender] = pygame.transform.scale(
+                        frame, (112, 112)
+                    )
+
+                except (pygame.error, ValueError) as e:
+                    print(f"[WARNING] Could not load {filename}: {e}")
+
+    def init_game(self, gender):
+        self.selected_gender = gender
+        self.player = Unit("Paladin Knight" if gender == "Male" else "Valkyrie Knight", 1, 1, is_player=True,
+                           gender=gender, level=5, max_hp=60, attack=16)
+        self.load_map(1)
+        self.game_state = "OVERWORLD"
+
+    def load_map(self, map_id):
+        self.current_map_id = map_id
+        theme = MAP_THEMES[map_id]
+        self.grid_map = GridMap(GRID_SIZE, theme["obstacles"])
+        self.enemy = None
+
+        if self.player:
+            self.player.set_position(1, 1)
+        self.units = [self.player]
+
+        self.explored_tiles = set()
+        self.pending_tile_event = None
+
+        self.winner = None
+        self.undo_stack.clear()
+        self.command_log = [f"[SYSTEM] Lumipat sa {theme['name']}!"]
+
+    def load_battle_background(self, map_id):
+        filename = BATTLE_BACKGROUND_FILES.get(map_id)
+
+        self.battle_attack_bg = None
+
+        if filename:
+            bg_path = os.path.join(BACKGROUNDS_DIR, filename)
+
+            if os.path.exists(bg_path):
+                bg_image = pygame.image.load(bg_path).convert()
+
+                scale = max(
+                    WIDTH / bg_image.get_width(),
+                    HEIGHT / bg_image.get_height()
+                )
+
+                new_width = int(bg_image.get_width() * scale)
+                new_height = int(bg_image.get_height() * scale)
+
+                bg_image = pygame.transform.scale(
+                    bg_image, (new_width, new_height)
+                )
+
+                crop_x = (new_width - WIDTH) // 2
+                crop_y = (new_height - HEIGHT) // 2
+
+                self.battle_attack_bg = bg_image.subsurface(
+                    pygame.Rect(crop_x, crop_y, WIDTH, HEIGHT)
+                ).copy()
+            else:
+                print(f"[WARNING] Battle background not found: {bg_path}")
+
+            # Heavy blur for Map 1 and Map 2
+            if map_id in (1, 2):
+                self.battle_attack_bg = pygame.transform.smoothscale(
+                    self.battle_attack_bg,
+                    (WIDTH // 30, HEIGHT // 30)
+                )
+
+                self.battle_attack_bg = pygame.transform.smoothscale(
+                    self.battle_attack_bg,
+                    (WIDTH, HEIGHT)
+                )
+
+    def enter_battle_scene(self):
+        self.game_state = "BATTLE"
+        self.load_battle_background(self.current_map_id)
+        theme = MAP_THEMES[self.current_map_id]
+        self.command_log.append(f"[BATTLE] Sagupaan laban sa {theme['enemy_name']}!")
+
+        # Stop previous movement
+        for unit in (self.player, self.enemy):
+            unit.is_moving = False
+            unit.walk_frame = 0
+            unit.animation_timer = 0
+
+        # Player position
+        self.player.pixel_x = 175
+        self.player.pixel_y = 315
+        self.player.target_pixel_x = self.player.pixel_x
+        self.player.target_pixel_y = self.player.pixel_y
+        self.player.facing_row = 0
+
+        # Enemy position
+        self.enemy.pixel_x = 715
+        self.enemy.pixel_y = 125
+        self.enemy.target_pixel_x = self.enemy.pixel_x
+        self.enemy.target_pixel_y = self.enemy.pixel_y
+        self.enemy.facing_row = 1  # Face left
+
+        self.current_state = "PLAYER_TURN"
+    def leave_battle(self):
+        self.game_state = "OVERWORLD"
+        self.enemy = None
+        self.units = [self.player]
+
+        self.winner = None
+        self.current_state = "PLAYER_TURN"
+
+        self.player.set_position(self.player.x, self.player.y)
+        self.command_log.append("[BATTLE] Battle Retreat: Back to the Overworld!")
+
+    def respawn_or_next_map(self, next_map_id):
+        target_theme = MAP_THEMES[next_map_id]
+        if self.player.level < target_theme["required_level"]:
+            self.command_log.append(
+                f"[BABALA] Kailangan mo ng Level {target_theme['required_level']} para makapasok dito!")
+            return
+        self.load_map(next_map_id)
+        self.game_state = "OVERWORLD"
+
+    def perform_move(self, new_x, new_y):
+        old_x, old_y = self.player.x, self.player.y
+        self.undo_stack.append((old_x, old_y))
+        self.player.start_moving_to(new_x, new_y)
+        self.pending_tile_event = (new_x, new_y)
+        self.command_log.append(f"Lumipat sa ({new_x}, {new_y})")
+
+    def resolve_title_event(self):
+        if self.pending_tile_event is None:
+            return
+        if self.player.is_moving:
+            return
+
+        tile = self.pending_tile_event
+        self.pending_tile_event = None
+
+        if tile in self.explored_tiles:
+            return
+        
+        self.explored_tiles.add(tile)
+        event_type = self.encounter_manager.get_random_encounter()
+        if event_type == "enemy":
+            self.spawn_enemy()
+
+        elif event_type == "chest":
+            self.open_chest()
+
+        elif event_type == "special":
+            self.rare_item_drop()
+
+        else:
+            self.command_log.append("[EXPLORE MORE] Nothing found here, keep exploring!")
+    def spawn_enemy(self):
+        theme = MAP_THEMES[self.current_map_id]
+
+        self.enemy = Unit(
+            theme["enemy_name"],
+            self.player.x,
+            self.player.y,
+            is_player=False,
+            level=theme["enemy_level"],
+            max_hp=theme["enemy_hp"],
+            attack=theme["enemy_atk"]
+        )
+        self.units = [self.player, self.enemy]
+        self.command_log.append(f"[ENEMY SPOTTED] A {self.enemy.name} has appeared, prepare for battle!")
+        self.enter_battle_scene()
+
+    def open_chest(self):
+        gold_found = random.randint(10, 50)
+        self.inventory.add_gold(gold_found)
+
+        self.command_log.append(f"[LUCKY FOUND] {gold_found} Gold have been found!")
+
+        # Chances of Acquisition of Items
+        if random.random() < 0.5:
+            item = random.choice([
+                "Health Potion",
+                "Iron Sword"
+            ])
+            self.inventory.add_item(item)
+            self.command_log.append(f"[LUCKY FOUND] {item} has been found!")
+
+    def rare_item_drop(self):
+        item = random.choice([
+            "Boost Potion",
+            "Steel Armor",
+            "Nightfall"
+        ])
+        self.inventory.add_item(item)
+        self.command_log.append(f"[RARE DROP] {item} has been found!")
+
+
+    def undo_last_move(self):
+        if self.game_state == "OVERWORLD" and self.undo_stack and not self.player.is_moving:
+            prev_x, prev_y = self.undo_stack.pop()
+            self.player.set_position(prev_x, prev_y)
+            self.command_log.append(f"[UNDO] Bumalik sa posisyong ({prev_x}, {prev_y})")
+        elif self.game_state == "BATTLE":
+            self.command_log.append("[UNDO] Hindi pwede mag-undo habang nasa Battle Arena!")
+        else:
+            self.command_log.append("[UNDO] Walang nakaraang galaw para i-undo.")
+
+    def run(self):
+        while True:
+            if self.game_state == "START_MENU":
+                self.handle_start_menu_events()
+                self.render_start_menu()
+            elif self.game_state == "SELECTION":
+                self.handle_selection_events()
+                self.render_selection_screen()
+            elif self.game_state == "OVERWORLD":
+                self.handle_overworld_events()
+                self.update_overworld()
+                self.render_overworld()
+            elif self.game_state == "BATTLE":
+                self.handle_battle_events()
+
+                if self.game_state == "BATTLE":
+                    self.update_battle()
+                    self.render_battle()
+            self.clock.tick(60)
+
+    def handle_start_menu_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    self.game_state = "SELECTION"
+                elif event.key == pygame.K_ESCAPE:
+                    pygame.quit()
+                    sys.exit()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = pygame.mouse.get_pos()
+                if self.start_btn_rect.collidepoint(pos):
+                    self.game_state = "SELECTION"
+                elif self.exit_btn_rect.collidepoint(pos):
+                    pygame.quit()
+                    sys.exit()
+
+    def render_start_menu(self):
+        if self.selection_background:
+            self.screen.blit(self.selection_background, (0, 0))
+        else:
+            self.screen.fill((20, 24, 33))
+
+        panel = pygame.Surface((500, 340), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (15, 25, 25, 205), (0, 0, 500, 340), border_radius=18)
+        self.screen.blit(panel, (WIDTH // 2 - 250, HEIGHT // 2 - 170))
+        pygame.draw.rect(
+            self.screen,
+            (190, 165, 95),
+            (WIDTH // 2 - 250, HEIGHT // 2 - 170, 500, 340),
+            width=3,
+            border_radius=18,
+        )
+
+        title_top = FONT_TITLE.render("ChronoGrid:", True, YELLOW)
+        self.screen.blit(
+            title_top,
+            (WIDTH // 2 - title_top.get_width() // 2, HEIGHT // 2 - 155)
+        )
+
+        title_bottom = FONT_BOLD.render("Multi-Map Portal RPG", True, WHITE)
+        self.screen.blit(
+            title_bottom,
+            (WIDTH // 2 - title_bottom.get_width() // 2, HEIGHT // 2 - 95)
+        )
+
+        mouse_pos = pygame.mouse.get_pos()
+        for rect, label in ((self.start_btn_rect, "START"), (self.exit_btn_rect, "EXIT")):
+            hovered = rect.collidepoint(mouse_pos)
+            fill = (60, 120, 80) if hovered else PANEL_BG
+            border = YELLOW if hovered else (190, 165, 95)
+            pygame.draw.rect(self.screen, fill, rect, border_radius=10)
+            pygame.draw.rect(self.screen, border, rect, 2, border_radius=10)
+            txt = FONT_BOLD.render(label, True, WHITE)
+            self.screen.blit(txt, (rect.centerx - txt.get_width() // 2, rect.centery - txt.get_height() // 2))
+
+        pygame.display.flip()
+
+    def handle_selection_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_1 or event.key == pygame.K_m:
+                    self.init_game("Male")
+                elif event.key == pygame.K_2 or event.key == pygame.K_f:
+                    self.init_game("Female")
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = pygame.mouse.get_pos()
+                if 300 <= pos[0] <= 520 and 280 <= pos[1] <= 490:
+                    self.init_game("Male")
+                elif 620 <= pos[0] <= 840 and 280 <= pos[1] <= 490:
+                    self.init_game("Female")
+
+    def render_selection_screen(self):
+
+        # 1. Draw the forest background
+        if self.selection_background:
+            self.screen.blit(self.selection_background, (0, 0))
+        else:
+            self.screen.fill((20, 24, 33))
+
+        # 2. Main selection panel
+        panel = pygame.Surface((710, 440), pygame.SRCALPHA)
+
+        # Rounded faded background
+        pygame.draw.rect(
+            panel,
+            (15, 25, 25, 205),
+            (0, 0, 710, 440),
+            border_radius=18
+        )
+
+        self.screen.blit(panel, (220, 80))
+
+        # Rounded gold border aligned with the background
+        pygame.draw.rect(
+            self.screen,
+            (190, 165, 95),
+            (220, 80, 710, 440),
+            width=3,
+            border_radius=18
+        )
+
+        # 3. Title and subtitle
+        title = FONT_TITLE.render(
+            "CHRONOGRID: LEVEL-LOCKED PORTALS", True, YELLOW
+        )
+        sub = FONT.render(
+            "Pumili ng iyong Mandirigma:", True, WHITE
+        )
+
+        self.screen.blit(
+            title,
+            (WIDTH // 2 - title.get_width() // 2, 120)
+        )
+
+        self.screen.blit(
+            sub,
+            (WIDTH // 2 - sub.get_width() // 2, 195)
+        )
+
+        # 4. Male character card
+        male_rect = pygame.Rect(300, 280, 220, 210)
+
+        pygame.draw.rect(
+            self.screen, PANEL_BG, male_rect, border_radius=12
+        )
+        pygame.draw.rect(
+            self.screen, BLUE, male_rect, 2, border_radius=12
+        )
+
+        self.screen.blit(
+            FONT_BOLD.render("MALE PALADIN", True, BLUE),
+            (350, 320)
+        )
+
+        male_sprite = self.selection_sprites.get("Male")
+
+        if male_sprite:
+            self.screen.blit(male_sprite, (354, 350))
+        else:
+            self.screen.blit(
+                FONT.render("Male sprite missing", True, WHITE),
+                (315, 405)
+            )
+
+        # 5. Female character card
+        female_rect = pygame.Rect(620, 280, 220, 210)
+
+        pygame.draw.rect(
+            self.screen, PANEL_BG, female_rect, border_radius=12
+        )
+        pygame.draw.rect(
+            self.screen, PINK, female_rect, 2, border_radius=12
+        )
+
+        self.screen.blit(
+            FONT_BOLD.render("FEMALE VALKYRIE", True, PINK),
+            (653, 320)
+        )
+
+        female_sprite = self.selection_sprites.get("Female")
+
+        if female_sprite:
+            self.screen.blit(female_sprite, (674, 350))
+        else:
+            self.screen.blit(
+                FONT.render("Female sprite missing", True, WHITE),
+                (635, 405)
+            )
+
+        pygame.display.flip()
+
+    def handle_overworld_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_u:
+                    self.undo_last_move()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = pygame.mouse.get_pos()
+                undo_btn = pygame.Rect(650, 395, 430, 38)
+                if undo_btn.collidepoint(pos):
+                    self.undo_last_move()
+                    return
+
+                if 650 <= pos[0] <= 1080:
+                    for m_id in MAP_THEMES.keys():
+                        p_btn = pygame.Rect(650, 185 + (m_id - 1) * 62, 430, 48)
+                        if p_btn.collidepoint(pos):
+                            self.respawn_or_next_map(m_id)
+                            return
+
+                if not self.player.is_moving:
+                    gx = (pos[0] - GRID_OFFSET_X) // TILE_SIZE
+                    gy = (pos[1] - GRID_OFFSET_Y) // TILE_SIZE
+                    if 0 <= gx < GRID_SIZE and 0 <= gy < GRID_SIZE:
+                        if not self.grid_map.is_obstacle(gx, gy):
+                            path = Pathfinder.search(
+                                self.grid_map.matrix,
+                                (self.player.x, self.player.y),
+                                (gx, gy)
+                            )
+
+                            if path:
+                                self.perform_move(path[0][0], path[0][1])
+
+    def update_overworld(self):
+        self.player.update_animation()
+        self.resolve_title_event()
+
+    def render_overworld(self):
+        self.screen.fill((20, 24, 33))
+        theme = MAP_THEMES[self.current_map_id]
+
+        for y in range(GRID_SIZE):
+            for x in range(GRID_SIZE):
+                rect = pygame.Rect(
+                    GRID_OFFSET_X + x * TILE_SIZE,
+                    GRID_OFFSET_Y + y * TILE_SIZE,
+                    TILE_SIZE - 2,
+                    TILE_SIZE - 2
+                )
+                if self.grid_map.is_obstacle(x, y):
+                    center_x, center_y = rect.centerx, rect.centery
+                    if theme["obstacle_type"] == "tree":
+                        pygame.draw.rect(self.screen, theme["obstacle_color"], rect)
+                        pygame.draw.rect(self.screen, theme["trunk_color"], (center_x - 5, center_y + 4, 10, 16))
+                        pygame.draw.circle(self.screen, (20, 80, 35), (center_x, center_y - 4), 18)
+                    elif theme["obstacle_type"] == "mountain":
+                        pygame.draw.rect(self.screen, theme["obstacle_color"], rect)
+                        points = [(rect.centerx, rect.top + 4), (rect.left + 4, rect.bottom - 4),
+                                  (rect.right - 4, rect.bottom - 4)]
+                        pygame.draw.polygon(self.screen, (90, 90, 120), points)
+                    else:
+                        pygame.draw.rect(self.screen, theme["obstacle_color"], rect)
+                        pygame.draw.ellipse(self.screen, theme["lava_color"], (center_x - 16, center_y - 8, 32, 16))
+                else:
+                    tile_col = theme["bg_grass"] if (x + y) % 2 == 0 else theme["bg_alt"]
+                    pygame.draw.rect(self.screen, tile_col, rect)
+
+        # Render Units using Sprite Sheet Frames
+        tile_sprite_size = (TILE_SIZE - 8, TILE_SIZE - 8)
+        for u in self.units:
+            rect = pygame.Rect(u.pixel_x + 4, u.pixel_y + 4, tile_sprite_size[0], tile_sprite_size[1])
+            bob_offset = int(math.sin(u.walk_frame * math.pi) * 3) if u.is_moving else 0
+            char_rect = pygame.Rect(rect.x, rect.y + bob_offset, rect.width, rect.height)
+
+            current_sprite = u.get_current_frame(tile_sprite_size)
+            if current_sprite:
+                self.screen.blit(current_sprite, char_rect.topleft)
+            else:
+                pygame.draw.ellipse(self.screen, BLUE if u.is_player else RED, char_rect)
+
+        sidebar = pygame.Rect(630, 60, 470, 600)
+        pygame.draw.rect(self.screen, PANEL_BG, sidebar, border_radius=10)
+        pygame.draw.rect(self.screen, PANEL_BORDER, sidebar, 2, border_radius=10)
+        self.screen.blit(FONT_TITLE.render(f"MAP: {theme['name'].upper()}", True, YELLOW), (650, 75))
+        self.screen.blit(FONT.render(f"Lvl: {self.player.level} | Kalaban: {theme['enemy_name']}", True, WHITE),
+                         (650, 130))
+
+        self.screen.blit(FONT_BOLD.render("🔒 Portals:", True, GREEN), (650, 155))
+        for m_id, m_data in MAP_THEMES.items():
+            p_btn = pygame.Rect(650, 182 + (m_id - 1) * 60, 430, 48)
+            is_active = (self.current_map_id == m_id)
+            can_enter = self.player.level >= m_data["required_level"]
+
+            btn_color = (60, 120, 80) if is_active else ((50, 50, 70) if can_enter else (70, 40, 40))
+            pygame.draw.rect(self.screen, btn_color, p_btn, border_radius=6)
+            pygame.draw.rect(self.screen, YELLOW if is_active else PANEL_BORDER, p_btn, 2, border_radius=6)
+
+            status_txt = f"Portal {m_id}: {m_data['name']}" if can_enter else f"Locked: {m_data['name']} (Lvl {m_data['required_level']})"
+            self.screen.blit(FONT_BOLD.render(status_txt, True, WHITE if can_enter else (180, 140, 140)),
+                             (p_btn.x + 12, p_btn.y + 14))
+
+        undo_btn = pygame.Rect(650, 395, 430, 38)
+        pygame.draw.rect(self.screen, (100, 70, 40), undo_btn, border_radius=6)
+        pygame.draw.rect(self.screen, YELLOW, undo_btn, 2, border_radius=6)
+        self.screen.blit(FONT_BOLD.render("↩️ [U] Undo Last Move (Ibalik ang Galaw)", True, WHITE),
+                         (undo_btn.x + 12, undo_btn.y + 10))
+
+        inventory = sum(self.inventory.items.values())
+
+        self.screen.blit(
+            FONT_BOLD.render(
+                f"Gold: {self.inventory.gold} | Items: {inventory}", 
+                True, 
+                YELLOW
+            ),
+            (650, 440)
+        )
+        log_y = 470
+
+        for msg in self.command_log[-5:]:
+            self.screen.blit(
+                FONT.render(msg, True, (225, 225, 225)),
+                (650, log_y)
+            )
+            log_y += 22
+
+        pygame.display.flip()
+
+    def handle_battle_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = pygame.mouse.get_pos()
+                if self.winner:
+                    for idx, (p_id, p_data) in enumerate(MAP_THEMES.items()):
+                        p_btn = pygame.Rect(650, 460 + idx * 55, 430, 45)
+                        if p_btn.collidepoint(pos):
+                            if self.player.level >= p_data["required_level"]:
+                                self.respawn_or_next_map(p_id)
+                            else:
+                                self.command_log.append(f"Kailangan mo ng Level {p_data['required_level']}!")
+                else:
+                    if self.current_state == "PLAYER_TURN" and not self.player.is_moving:
+                        if 650 <= pos[0] <= 855:
+                            if 430 <= pos[1] <= 480:
+                                self.execute_battle_attack("Slash")
+                            elif 490 <= pos[1] <= 540:
+                                self.execute_battle_attack("Heavy")
+                        elif 875 <= pos[0] <= 1080:
+                            if 430 <= pos[1] <= 480:
+                                self.execute_battle_attack("Heal")
+                            elif 490 <= pos[1] <= 540:
+                                self.leave_battle()
+
+    def execute_battle_attack(self, skill):
+        dmg = 0
+        self.screen_flash_timer = 12
+        self.player.trigger_attack_animation(skill)
+
+        if skill == "Slash":
+            dmg = self.player.attack_power
+            self.command_log.append(f"{self.player.name} Slash! -{dmg} HP")
+            self.floating_texts.append(FloatingText(f"⚔️ -{dmg}", self.enemy.pixel_x + 20, self.enemy.pixel_y, RED))
+        elif skill == "Heavy":
+            dmg = int(self.player.attack_power * 1.5)
+            self.command_log.append(f"{self.player.name} Heavy Strike! -{dmg} HP")
+            self.floating_texts.append(
+                FloatingText(f"💥 -{dmg} CRIT", self.enemy.pixel_x + 20, self.enemy.pixel_y, ORANGE))
+        elif skill == "Heal":
+            heal_amt = 25
+            self.player.hp = min(self.player.max_hp, self.player.hp + heal_amt)
+            self.command_log.append(f"{self.player.name} Holy Heal! +{heal_amt} HP")
+            self.floating_texts.append(
+                FloatingText(f"✨ +{heal_amt} HEAL", self.player.pixel_x + 20, self.player.pixel_y, GREEN))
+            self.current_state = "ENEMY_TURN"
+            return
+
+        self.enemy.hp -= dmg
+        if self.enemy.hp <= 0:
+            self.enemy.hp = 0
+            self.winner = "PLAYER"
+            self.player.level += 1
+            self.player.attack_power += 3
+            self.player.max_hp += 15
+            self.player.hp = self.player.max_hp
+            drop = get_enemy_drop(self.enemy.name)
+            if drop: 
+                self.inventory.add_item(drop)
+                self.command_log.append(f"[LOOT] Nakakuha ka ng {drop} mula sa kalaban!")
+            self.command_log.append(f"[VICTORY] Level Up! Lvl {self.player.level} na ikaw!")
+        else:
+            self.current_state = "ENEMY_TURN"
+
+    def update_battle(self):
+        for u in self.units:
+            u.update_animation()
+        if self.screen_flash_timer > 0:
+            self.screen_flash_timer -= 1
+        for fx in self.floating_texts[:]:
+            fx.update()
+            if fx.timer <= 0:
+                self.floating_texts.remove(fx)
+
+        if self.current_state == "ENEMY_TURN" and not self.winner:
+            enemy_dmg = self.enemy.attack_power
+            self.player.hp -= enemy_dmg
+            self.screen_flash_timer = 12
+            self.enemy.trigger_attack_animation("Slash")
+            self.command_log.append(f"{self.enemy.name} umatak! -{enemy_dmg} HP")
+            self.floating_texts.append(
+                FloatingText(f"💀 -{enemy_dmg}", self.player.pixel_x + 20, self.player.pixel_y, RED))
+            if self.player.hp <= 0:
+                self.player.hp = 0
+                self.winner = "ENEMY"
+                self.command_log.append("[DEFEAT] Natalo ka sa laban!")
+            self.current_state = "PLAYER_TURN"
+
+    def render_battle(self):
+        self.screen.fill(BG_ARENA)
+        if self.battle_attack_bg:
+            self.screen.blit(self.battle_attack_bg, (0, 0))
+
+            # Dark fade filter
+            dark_overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            dark_overlay.fill((0, 0, 0, 130))
+            self.screen.blit(dark_overlay, (0, 0))
+
+        theme = MAP_THEMES[self.current_map_id]
+
+        banner = pygame.Rect(120, 15, 420, 40)
+        pygame.draw.rect(self.screen, (45, 30, 55), banner, border_radius=8)
+        pygame.draw.rect(self.screen, YELLOW, banner, 2, border_radius=8)
+        title_surf = FONT_BOLD.render(f"🏟️ ARENA: {theme['name'].upper()} 🏟️", True, YELLOW)
+        self.screen.blit(title_surf, (banner.centerx - title_surf.get_width() // 2, banner.y + 10))
+
+        # Standing circles based on the current map
+        platform_colors = {
+            1: ((38, 105, 48), (24, 72, 32)),  # Forest - Green
+            2: ((15, 45, 100), (5, 20, 55)),  # Dungeon - Purple
+            3: ((180, 65, 25), (100, 25, 10))  # Volcano - Orange-red
+        }
+
+        fill_color, border_color = platform_colors.get(
+            self.current_map_id,
+            ((38, 105, 48), (24, 72, 32))
+        )
+
+        # Player standing circle
+        p_platform = pygame.Rect(120, 390, 260, 90)
+        pygame.draw.ellipse(self.screen, fill_color, p_platform)
+        pygame.draw.ellipse(self.screen, border_color, p_platform, 4)
+
+        # Enemy standing circle
+        e_platform = pygame.Rect(670, 210, 240, 80)
+        pygame.draw.ellipse(self.screen, fill_color, e_platform)
+        pygame.draw.ellipse(self.screen, border_color, e_platform, 4)
+
+        battle_sprite_size = (150, 150)
+        for u in self.units:
+            offset_x = int(math.sin(u.attack_timer * 0.4) * 16) if u.is_attacking else 0
+            px = u.pixel_x + (offset_x if u.is_player else -offset_x)
+            py = u.pixel_y
+
+            current_sprite = u.get_current_frame(battle_sprite_size)
+            if current_sprite:
+                self.screen.blit(current_sprite, (px, py))
+            else:
+                pygame.draw.ellipse(self.screen, BLUE if u.is_player else RED, (px, py, 74, 74))
+
+        e_box = pygame.Rect(650, 40, 380, 95)
+        pygame.draw.rect(self.screen, PANEL_BG, e_box, border_radius=10)
+        pygame.draw.rect(self.screen, PANEL_BORDER, e_box, 2, border_radius=10)
+        self.screen.blit(FONT_BOLD.render(f"{self.enemy.name}", True, WHITE), (670, 55))
+        self.screen.blit(FONT.render(f"LVL {self.enemy.level}", True, YELLOW), (930, 55))
+        pygame.draw.rect(self.screen, (50, 50, 50), (670, 85, 340, 12))
+        e_hp_w = int(340 * max(0, self.enemy.hp / self.enemy.max_hp))
+        pygame.draw.rect(self.screen, GREEN if e_hp_w > 100 else RED, (670, 85, e_hp_w, 12))
+
+        p_box = pygame.Rect(120, 230, 380, 110)
+        pygame.draw.rect(self.screen, PANEL_BG, p_box, border_radius=10)
+        pygame.draw.rect(self.screen, PANEL_BORDER, p_box, 2, border_radius=10)
+        self.screen.blit(FONT_BOLD.render(f"{self.player.name}", True, WHITE), (140, 245))
+        self.screen.blit(FONT.render(f"LVL {self.player.level}", True, YELLOW), (400, 245))
+        self.screen.blit(FONT.render(f"HP: {self.player.hp} / {self.player.max_hp}", True, WHITE), (140, 275))
+        pygame.draw.rect(self.screen, (50, 50, 50), (140, 300, 340, 12))
+        p_hp_w = int(340 * max(0, self.player.hp / self.player.max_hp))
+        pygame.draw.rect(self.screen, GREEN if p_hp_w > 100 else RED, (140, 300, p_hp_w, 12))
+
+        for fx in self.floating_texts:
+            text_surf = FONT_FX.render(fx.text, True, fx.color)
+            self.screen.blit(text_surf, (fx.x, fx.y))
+
+        if self.screen_flash_timer > 0:
+            flash = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            flash.fill((255, 50, 50, 80))
+            self.screen.blit(flash, (0, 0))
+
+        menu_box = pygame.Rect(630, 410, 470, 270)
+        pygame.draw.rect(self.screen, PANEL_BG, menu_box, border_radius=10)
+        pygame.draw.rect(self.screen, PANEL_BORDER, menu_box, 2, border_radius=10)
+
+        if self.winner:
+            self.screen.blit(FONT_BOLD.render("✨ PUMILI NG PORTAL NA PUPUNTAHAN:", True, YELLOW), (650, 425))
+            for idx, (p_id, p_data) in enumerate(MAP_THEMES.items()):
+                p_btn = pygame.Rect(650, 455 + idx * 52, 430, 45)
+                can_enter = self.player.level >= p_data["required_level"]
+                pygame.draw.rect(self.screen, (50, 100, 140) if can_enter else (70, 40, 40), p_btn, border_radius=6)
+                pygame.draw.rect(self.screen, YELLOW if can_enter else PANEL_BORDER, p_btn, 2, border_radius=6)
+                txt_label = f"Portal {p_id}: {p_data['name']}" if can_enter else f"Locked: {p_data['name']} (Lvl {p_data['required_level']} needed)"
+                self.screen.blit(FONT_BOLD.render(txt_label, True, WHITE if can_enter else (180, 140, 140)),
+                                 (p_btn.x + 12, p_btn.y + 12))
+        else:
+            skills = [("Slash", "1. Basic Slash", 650, 430), ("Heavy", "2. Heavy Strike", 650, 490),
+                      ("Heal", "3. Holy Heal", 875, 430), ("Run", "4. Bumalik sa Map", 875, 490)]
+            for s_key, s_name, bx, by in skills:
+                btn = pygame.Rect(bx, by, 210, 50)
+                is_sel = (self.selected_skill == s_key)
+                pygame.draw.rect(self.screen, (60, 100, 150) if is_sel else (40, 50, 75), btn, border_radius=6)
+                pygame.draw.rect(self.screen, YELLOW if is_sel else PANEL_BORDER, btn, 2, border_radius=6)
+                self.screen.blit(FONT_BOLD.render(s_name, True, WHITE), (btn.x + 15, btn.y + 14))
+
+        log_y = 575
+        for msg in self.command_log[-3:]:
+            self.screen.blit(FONT.render(msg, True, (225, 225, 225)), (650, log_y))
+            log_y += 22
+
+        pygame.display.flip()
