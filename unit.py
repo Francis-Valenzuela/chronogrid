@@ -31,6 +31,9 @@ class Unit:
         self.weapon = None
         self.armor = None
 
+        self.weapon_bonus = 0
+        self.armor_bonus = 0
+
         self.is_moving = False
         self.is_attacking = False
         self.attack_timer = 0
@@ -158,3 +161,15 @@ class Unit:
             if self.pixel_x == self.target_pixel_x and self.pixel_y == self.target_pixel_y:
                 self.is_moving = False
                 self.walk_frame = 0
+
+    def equip_weapon(self, weapon_name, attack_bonus):
+        self.attack_power = self.weapon_bonus
+        self.weapon = weapon_name
+        self.weapon_bonus = attack_bonus
+        self.attack_power += self.weapon_bonus
+
+    def equip_armor(self, armor_name, defense_bonus):
+        self.defense -= self.armor_bonus
+        self.armor = armor_name
+        self.armor_bonus = defense_bonus
+        self.defense += self.armor_bonus

@@ -32,6 +32,7 @@ class ChronoGridGame:
         self.inventory = Inventory()
         self.show_inventory = False
         self.inventory_selected_index = 0
+        self.show_stats = False
 
         self.grid_map = None
         self.player = None
@@ -191,6 +192,73 @@ class ChronoGridGame:
                 True, (200, 200, 200)
             )
             self.screen.blit(controls_text, (300, 560))
+
+    def draw_stats(self):
+        center_x = WIDTH // 2
+        center_y = HEIGHT // 2
+        radius = 145
+
+        stats = [
+            ("MELEE", self.player.attack_power, 20),
+            ("SKILLS", self.player.skill_power, 20),
+            ("DEFENSE", self.player.defense + self.player.armor_bonus, 20),
+            ("ATTACK", self.player.attack_power + self.player.weapon_bonus, 40),
+            ("EXP", self.player.exp, self.player.exp_to_next_level)
+        ]
+        panel = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        panel.fill((0, 0, 0, 190))
+        self.screen.blit(panel, (0, 0))
+
+        points = []
+        total_stats = len(stats)
+
+        for i, (name, value, maximum) in enumerate(stats):
+            angle = math.radians(-90 + i * (360 / total_stats))
+            ratio = min(value / max(maximum, 1), 1.0)
+            if value > 0:
+                ratio = max(ratio, 0.55)
+
+            x = center_x + math.cos(angle) * ratio
+            y = center_y + math.sin(angle) * ratio
+            points.append((x,y))
+
+        outer_points = []
+        for i in range(total_stats):
+            angle = math.radians(-90 + i * (360 / total_stats))
+            x = center_x + math.cos(angle) * radius
+            y = center_y + math.sin(angle) * radius
+            outer_points.append((x,y))
+
+        pygame.draw.polygon(
+            self.screen, (100, 160, 200), outer_points, 2
+        )
+        pygame.draw.polygon(
+            self.screen, (50, 180, 220), points
+        )
+        pygame.draw.polygon(
+            self.screen, (120, 220, 255), points, 3
+        )
+
+        for i, (name, value, maximum) in enumerate(stats):
+            angle = math.radians(-90 + i * (360 / total_stats))
+            x = center_x + math. cos(angle) * (radius + 60)
+            y = center_y + math.sin(angle) * (radius + 60) 
+
+            label = FONT_BOLD.render( f"{name}: {value}", True, WHITE)
+            self.screen.blit(
+                label, 
+                (int(x- label.get_width() / 2),
+                int(y - label.get_height() / 2))
+            )
+        close_text = FONT.render(
+            "Press C or ESC to close.", True, WHITE
+        )
+
+        self.screen.blit(
+            close_text,
+            (center_x - close_text.get_width() // 2, 
+             center_y + radius + 65)
+        )
 
     def gain_exp(self, amount):
         self.player.exp += amount
@@ -773,9 +841,31 @@ class ChronoGridGame:
                     self.undo_last_move()
                 elif event.key == pygame.K_i:
                     self.show_inventory = True
+                elif event.key == pygame.K_c:
+                    self.show_stats = not self.show_stats
+                elif event.key == pygame.K_ESCAPE:
+                    self.show_stats = False
                 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
+                stats_btn = pygame.Rect(650, 440, 135, 36)
+                inventory_btn = pygame.Rect(800, 440, 135, 36)
+                upgrade_btn = pygame.Rect(950, 440, 130, 36)
+
+                if stats_btn.collidepoint(pos):
+                    self.show_stats = not self.show_stats
+                    self.show_inventory = False
+                    return
+                elif inventory_btn.collidepoint(pos):
+                    self.show_inventory = True
+                    self.show_stats = False
+                    return
+                elif upgrade_btn.collidepoint(pos):
+                    if self.player.upgrade_points > 0:
+                        self.game_state = "LEVEL_UP"
+                    else:
+                        self.command_log.append("[UPGRADE] No upgrade points available.")
+
                 undo_btn = pygame.Rect(650, 395, 430, 38)
                 if undo_btn.collidepoint(pos):
                     self.undo_last_move()
@@ -878,25 +968,46 @@ class ChronoGridGame:
                          (undo_btn.x + 12, undo_btn.y + 10))
 
         inventory = sum(self.inventory.items.values())
+        buttons = [
+            (pygame.Rect(650, 440, 135, 36), "STATS"),
+            (pygame.Rect(800, 440, 135, 36), "INVENTORY"),
+            (pygame.Rect(950, 440, 130, 36), "UPGRADES")
+        ]
+        mouse_pos = pygame.mouse.get_pos()
 
-        self.screen.blit(
+        for rect, label in buttons:
+            hovered = rect.collidepoint(mouse_pos)
+            color = (70, 110, 160) if hovered else (45, 65, 95)
+
+            pygame.draw.rect(self.screen, color, rect, border_radius=6)
+            pygame.draw.rect(self.screen, YELLOW, rect, 2, border_radius=6)
+            text = FONT_BOLD.render(label, True, WHITE)
+            self.screen.blit(
+                text, 
+                (rect.centerx - text.get_width() // 2, 
+                 rect.centery - text.get_height() // 2)
+            )
+        inventory = sum(self.inventory.items.values())
+        self.screen.blit( 
             FONT_BOLD.render(
                 f"Gold: {self.inventory.gold} | Items: {inventory}", 
-                True, 
-                YELLOW
+                True, YELLOW
             ),
-            (650, 440)
+            (650, 485)
         )
-        log_y = 470
+        log_y = 515
 
         for msg in self.command_log[-5:]:
             self.screen.blit(
                 FONT.render(msg, True, (225, 225, 225)),
                 (650, log_y)
             )
-            log_y += 22
+            log_y += 32
         if self.show_inventory:
             self.draw_inventory()
+        if self.show_stats:
+            self.draw_stats()
+
         pygame.display.flip()
 
     def handle_battle_events(self):
