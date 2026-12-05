@@ -31,6 +31,7 @@ class ChronoGridGame:
         self.current_map_id = 1
         self.inventory = Inventory()
         self.show_inventory = False
+        self.inventory_selected_index = 0
 
         self.grid_map = None
         self.player = None
@@ -164,24 +165,32 @@ class ChronoGridGame:
             self.screen.blit(empty_text, (290, 290))
 
         else:
+            self.inventory_selected_index %= len(items)
             y = 280
-            for item_name, quantity in items:
+
+            for index, (item_name, quantity) in enumerate(items):
                 item_info = ITEM_DATA.get(item_name, {})
                 rarity = item_info.get("Rarity", "Unknown")
+
+                if index == self.inventory_selected_index:
+                    item_color = (255,215, 0)
+                    prefix = ">"
+                else:
+                    item_color = (255, 255, 255)
+                    prefix = " "
                 item_text = FONT.render(
-                    f"[{rarity}] {item_name} x {quantity}", 
-                    True, (255, 255, 255)
-                )
+                    f"{prefix}[{rarity}]{item_name} x {quantity}", True, item_color)
                 self.screen.blit(item_text, (290, y))
+
                 y += 35
 
                 if y > 520:
                     break
-        close_text = FONT.render(
-            "Press I to Close",
-            True, (200, 200, 200)
-        )
-        self.screen.blit(close_text, (450, 560))
+            controls_text = FONT.render(
+                "UP/DOWN: Select        E: Equip        I: Close",
+                True, (200, 200, 200)
+            )
+            self.screen.blit(controls_text, (300, 560))
 
     def gain_exp(self, amount):
         self.player.exp += amount
@@ -509,7 +518,7 @@ class ChronoGridGame:
             self.player.equip_weapon(item_name, item_data.get("Attack Bonus", 0))
 
             if old_weapon:
-                self.inventory.add_items(old_weapon)
+                self.inventory.add_item(old_weapon)
             self.command_log.append(f"[ITEM EQUIPPED] {item_name} has been equipped")
 
         elif item_type == "Armor":
@@ -747,10 +756,24 @@ class ChronoGridGame:
                 pygame.quit()
                 sys.exit()
             elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_u:
+                if self.show_inventory:
+                    if event.key == pygame.K_i or event.key == pygame.K_ESCAPE:
+                        self.show_inventory = False
+                    elif event.key == pygame.K_UP:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            self.inventory_selected_index = (self.inventory_selected_index -1) % len(items)
+                    elif event.key == pygame.K_DOWN:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            selected_item = items[self.inventory_selected_index][0]
+                            self.equip_inventory_item(selected_item)
+                    continue
+                elif event.key == pygame.K_u:
                     self.undo_last_move()
                 elif event.key == pygame.K_i:
-                    self.show_inventory = not self.show_inventory
+                    self.show_inventory = True
+                
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
                 undo_btn = pygame.Rect(650, 395, 430, 38)
