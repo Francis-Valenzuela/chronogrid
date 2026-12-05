@@ -9,7 +9,7 @@ from grid_map import GridMap
 from unit import Unit
 from floating_text import FloatingText
 from encounter_manager import EncounterManager
-from inventory import Inventory
+from inventory import Inventory, ITEM_DATA
 from loots import get_enemy_drop
 import random
 
@@ -29,6 +29,8 @@ class ChronoGridGame:
         self.selected_gender = "Male"
         self.selected_skill = "Slash"
         self.current_map_id = 1
+        self.inventory = Inventory()
+        self.show_inventory = False
 
         self.grid_map = None
         self.player = None
@@ -120,6 +122,66 @@ class ChronoGridGame:
         )
         self.load_map(1)
         self.game_state = "OVERWORLD"
+
+    def draw_inventory(self):
+        inventory_rect = pygame.Rect(250, 100, 600, 500)
+
+        pygame.draw.rect(
+            self.screen, (35, 35, 50),
+            inventory_rect, border_radius=12
+        )
+        pygame.draw.rect(
+            self.screen, (220, 220, 220),
+            inventory_rect, 3, border_radius=12
+        )
+
+        title = FONT.render(
+            "INVENTORY", True, (255, 255, 255)
+        )
+        self.screen.blit(title, (470, 120))
+
+        gold_text = FONT.render(
+            f"Gold: {self.inventory.gold}", True, (255, 215, 0)
+        )
+        self.screen.blit(gold_text, (290, 165))
+
+        weapon_text = FONT.render(
+            f"Weapon: {self.player.weapon or 'None'}", True, (220, 220, 220)
+        )
+        self.screen.blit(weapon_text, (290, 200))
+
+        armor_text = FONT.render(
+        f"Armor: {self.player.armor or 'None'}", True, (220, 220, 220)
+        )
+        self.screen.blit(armor_text, (290, 230))
+
+        items = self.inventory.get_sorted_items()
+        if not items:
+            empty_text = FONT.render(
+                "Your Inventory is Empty",
+                True, (180, 180, 180)
+            )
+            self.screen.blit(empty_text, (290, 290))
+
+        else:
+            y = 280
+            for item_name, quantity in items:
+                item_info = ITEM_DATA.get(item_name, {})
+                rarity = item_info.get("Rarity", "Unknown")
+                item_text = FONT.render(
+                    f"[{rarity}] {item_name} x {quantity}", 
+                    True, (255, 255, 255)
+                )
+                self.screen.blit(item_text, (290, y))
+                y += 35
+
+                if y > 520:
+                    break
+        close_text = FONT.render(
+            "Press I to Close",
+            True, (200, 200, 200)
+        )
+        self.screen.blit(close_text, (450, 560))
 
     def gain_exp(self, amount):
         self.player.exp += amount
@@ -224,6 +286,7 @@ class ChronoGridGame:
                 )
 
     def enter_battle_scene(self):
+        self.overworld_position = (self.player.x, self.player.y)
         self.game_state = "BATTLE"
         self.load_battle_background(self.current_map_id)
         theme = MAP_THEMES[self.current_map_id]
@@ -250,13 +313,12 @@ class ChronoGridGame:
         self.enemy.facing_row = 1  # Face left
 
         self.current_state = "PLAYER_TURN"
-    def leave_battle(self):
-        tile_key = (
-            self.current_map_id,
-            self.player.x,
-            self.player.y
-        )
 
+    def leave_battle(self):
+        x, y = self.overworld_position
+        self.player.set_position(x,y)
+
+        tile_key = (self.current_map_id, x, y)
         if tile_key in self.tile_encounters:
             encounter = self.tile_encounters[tile_key]
 
@@ -375,20 +437,93 @@ class ChronoGridGame:
         if random.random() < 0.5:
             item = random.choice([
                 "Health Potion",
-                "Iron Sword"
+                "Health Boost",
+                "Iron Sword",
+                "EXP Boost"
             ])
             self.inventory.add_item(item)
             self.command_log.append(f"[LUCKY FOUND] {item} has been found!")
 
     def rare_item_drop(self):
         item = random.choice([
-            "Boost Potion",
+            "EXP Boost",
+            "Health Boost",
+            "Skill Boost",
             "Steel Armor",
             "Nightfall"
         ])
         self.inventory.add_item(item)
         self.command_log.append(f"[RARE DROP] {item} has been found!")
 
+    def use_inventory_item(self, item_name):
+        if not self.inventory.has_item(item_name):
+            self.command_log.append("[ITEM NOT FOUND] No item has been found!")
+            return
+        item_data = ITEM_DATA.get(item_name)
+
+        if not item_data:
+            return
+        if item_data["Type"] != "Consumable":
+            self.command_log.append(f"[ITEM]{item_name} must be equipped instead!")
+            return
+
+        effect = item_data.get("Effect")
+        value = item_data.get("Value", 0)
+
+        if effect == "Heal":
+            if self.player.hp >= self.player.max_hp:
+                self.command_log.append("[HEAL] HP is already full.")
+                return
+            
+            old_hp = self.player.hp
+            self.player.hp = min(self.player.max_hp, self.player.hp + value)
+            recovered = self.player.hp - old_hp
+            self.inventory.remove_item(item_name)
+            self.command_log.append(f"[ITEM USED] {item_name}: + {recovered} HP!")
+
+        elif effect == "EXP":
+            self.inventory.remove_item(item_name)
+            self.command_log.append(f"[ITEM USED] {item_name}: + {value} EXP!")
+            self.gain_exp(value)
+
+        elif effect == "Skill Power":
+            self.inventory.remove_item(item_name)
+            self.player.skill_power += value
+            self.command_log.append(f"[ITEM USED] {item_name}: +{value} Skill Power!")
+
+        
+    def equip_inventory_item(self, item_name):
+        if not self.inventory.has_item(item_name):
+            self.command_log.append("[EQUIPMENT] Item not found!")
+            return
+
+        item_data = ITEM_DATA.get(item_name)
+        if not item_data:
+            return
+
+        item_type = item_data["Type"]
+
+        if item_type == "Weapon":
+            old_weapon = self.player.weapon
+            self.inventory.remove_item(item_name)
+            self.player.equip_weapon(item_name, item_data.get("Attack Bonus", 0))
+
+            if old_weapon:
+                self.inventory.add_items(old_weapon)
+            self.command_log.append(f"[ITEM EQUIPPED] {item_name} has been equipped")
+
+        elif item_type == "Armor":
+            old_armor = self.player.armor
+            self.inventory.remove_item(item_name)
+            self.player.equip_armor(item_name, item_data.get("Defense Bonus", 0))
+
+            if old_armor:
+                self.inventory.add_item(old_armor)
+
+            self.command_log.append(f"[ITEM EQUIPPED]{item_name} has been equipped")
+
+        else:
+            self.command_log.append("[EQUIPMENT] Item cannot be equipped!")
 
     def undo_last_move(self):
         if self.game_state == "OVERWORLD" and self.undo_stack and not self.player.is_moving:
@@ -614,6 +749,8 @@ class ChronoGridGame:
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_u:
                     self.undo_last_move()
+                elif event.key == pygame.K_i:
+                    self.show_inventory = not self.show_inventory
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
                 undo_btn = pygame.Rect(650, 395, 430, 38)
@@ -735,7 +872,8 @@ class ChronoGridGame:
                 (650, log_y)
             )
             log_y += 22
-
+        if self.show_inventory:
+            self.draw_inventory()
         pygame.display.flip()
 
     def handle_battle_events(self):
@@ -746,8 +884,15 @@ class ChronoGridGame:
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
                 if self.winner:
+                    return_btn = pygame.Rect(650, 455, 430, 45)
+
+                    if return_btn.collidepoint(pos):
+                        self.leave_battle()
+                        return
+                    
                     for idx, (p_id, p_data) in enumerate(MAP_THEMES.items()):
-                        p_btn = pygame.Rect(650, 460 + idx * 55, 430, 45)
+                        p_btn = pygame.Rect(650, 510 + idx * 52, 430, 45)
+
                         if p_btn.collidepoint(pos):
                             if self.player.level >= p_data["required_level"]:
                                 self.respawn_or_next_map(p_id)
@@ -878,7 +1023,7 @@ class ChronoGridGame:
                 self.floating_texts.remove(fx)
 
         if self.current_state == "ENEMY_TURN" and not self.winner:
-            enemy_dmg = self.enemy.attack_power
+            enemy_dmg = max(1, self.enemy.attack_power - self.player.defense)
             self.player.hp -= enemy_dmg
             self.screen_flash_timer = 12
             self.enemy.trigger_attack_animation("Slash")

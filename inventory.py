@@ -1,4 +1,4 @@
-item_data = {
+ITEM_DATA = {
     "Health Potion": {
         "Rarity": "Common", 
         "Type": "Consumable",
@@ -16,12 +16,14 @@ item_data = {
         "Rarity": "Rare", 
         "Type": "Consumable",
         "Description": "Grants 100 EXP", 
+        "Effect": "EXP",
         "Value" : 100
     },
     "Health Boost": {
           "Rarity": "Rare", 
           "Type": "Consumable",
-          "Description": "Restores 100 HP", 
+          "Description": "Restores 100 HP",
+          "Effect": "Heal", 
           "Attack Bonus": 100
     },
     "Steel Armor": {
@@ -33,7 +35,8 @@ item_data = {
     "Skill Boost": {
               "Rarity": "Epic", 
               "Type": "Consumable",
-              "Description": "Permanently Increases Skill Power by 5", 
+              "Description": "Permanently Increases Skill Power by 5",
+              "Effect": "Skill Power", 
               "Value": 5
     },
     "Nightfall": {
@@ -49,7 +52,7 @@ class Inventory:
         self.items = {}
         self.gold = 0
 
-    def add_items(self, item_name):
+    def add_item(self, item_name):
         if item_name in self.items:
             self.items[item_name] += 1
         else:
@@ -69,12 +72,13 @@ class Inventory:
         return True
     
     def has_item(self, item_name):
-        return item_data.get(item_name)
+        return self.items.get(item_name, 0) > 0
 
     def get_sorted_items(self):
         rarity_order = {
             "Common": 1,
             "Uncommon": 2,
+            "Rare": 3,
             "Epic": 4,
             "Legendary": 5
         }
@@ -82,7 +86,7 @@ class Inventory:
         return sorted(
             self.items.items(),
             key=lambda item: rarity_order.get(
-                item_data.get(item[0], {}).get("rarity", "Common"), 1
+                ITEM_DATA.get(item[0], {}).get("Rarity", "Common"), 1
             ),
             reverse=True
         )
@@ -92,5 +96,5 @@ class Inventory:
         print("Gold:", self.gold)
 
         for item, quantity in self.get_sorted_items():
-            rarity = item_data.get(item, {}).get("rarity", "Unknown")
+            rarity = ITEM_DATA.get(item, {}).get("Rarity", "Unknown")
             print(f"[{rarity}] {item} x{quantity}")
