@@ -71,8 +71,8 @@ MAP_THEMES = {
         "trunk_color": (102, 51, 14),
         "enemy_name": "Wild Skeleton",
         "enemy_level": 4,
-        "enemy_hp": 50,
-        "enemy_atk": 12,
+        "enemy_hp": 150,
+        "enemy_atk": 20,
         "obstacles": [
             (3, 3), (3, 4), (5, 2), (6, 7),
             (2, 7), (7, 2), (1, 5), (8, 5)

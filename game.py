@@ -120,7 +120,7 @@ class ChronoGridGame:
             gender=gender,
             level=1,
             max_hp=100,
-            attack=10
+            attack=6
         )
         self.load_map(1)
         self.game_state = "OVERWORLD"
@@ -504,10 +504,10 @@ class ChronoGridGame:
         self.command_log.append(f"[ENEMY SPOTTED] A {self.enemy.name} has appeared, prepare for battle!")
         self.enter_battle_scene()
 
-        def spawn_random_enemy_tile(self):
-            if random.random() > 0.35:
-                self.command_log.append("[ENEMY SPAWN] No other enemy appeared.")
-                return
+    def spawn_random_enemy_tile(self):
+        if random.random() > 0.35:
+            self.command_log.append("[ENEMY SPAWN] No other enemy appeared.")
+            return
         theme = MAP_THEMES[self.current_map_id]
         available_tiles = []
 
@@ -1172,7 +1172,7 @@ class ChronoGridGame:
             self.command_log.append(f"{self.player.name} Slash! -{dmg} HP")
             self.floating_texts.append(FloatingText(f"⚔️ -{dmg}", self.enemy.pixel_x + 20, self.enemy.pixel_y, RED))
         elif skill == "Heavy":
-            dmg = int(self.player.attack_power * 1.5)
+            dmg = int(self.player.attack_power * 1.15)
             self.command_log.append(f"{self.player.name} Heavy Strike! -{dmg} HP")
             self.floating_texts.append(
                 FloatingText(f"💥 -{dmg} CRIT", self.enemy.pixel_x + 20, self.enemy.pixel_y, ORANGE))
