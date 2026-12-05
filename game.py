@@ -188,7 +188,7 @@ class ChronoGridGame:
                 if y > 520:
                     break
             controls_text = FONT.render(
-                "UP/DOWN: Select        E: Equip        I: Close",
+                "UP/DOWN: Select    SPACEBAR: Use       E: Equip        I: Close",
                 True, (200, 200, 200)
             )
             self.screen.blit(controls_text, (300, 560))
@@ -503,6 +503,60 @@ class ChronoGridGame:
         self.units = [self.player, self.enemy]
         self.command_log.append(f"[ENEMY SPOTTED] A {self.enemy.name} has appeared, prepare for battle!")
         self.enter_battle_scene()
+
+        def spawn_random_enemy_tile(self):
+            if random.random() > 0.35:
+                self.command_log.append("[ENEMY SPAWN] No other enemy appeared.")
+                return
+        theme = MAP_THEMES[self.current_map_id]
+        available_tiles = []
+
+        for y in range(GRID_SIZE):
+            for x in range(GRID_SIZE):
+                tile_key = (self.current_map_id, x, y)
+
+                if (x, y) == (self.player.x, self.player.y):
+                    continue
+
+                if self.grid_map.is_obstacle(x, y):
+                    continue
+
+                if tile_key in self.tile_encounters:
+                    continue
+
+                available_tiles.append((x, y))
+
+        if not available_tiles:
+            self.command_log.append(
+                "[ENEMY SPAWN] No available tile for another enemy."
+            )
+            return
+
+        spawn_x, spawn_y = random.choice(available_tiles)
+
+        new_enemy = Unit(
+            theme["enemy_name"],
+            spawn_x,
+            spawn_y,
+            is_player=False,
+            level=theme["enemy_level"],
+            max_hp=theme["enemy_hp"],
+            attack=theme["enemy_atk"]
+        )
+
+        tile_key = (self.current_map_id, spawn_x, spawn_y)
+
+        self.tile_encounters[tile_key] = {
+            "type": "enemy",
+            "enemy": new_enemy,
+            "defeated": False,
+            "last_regen_time": None
+        }
+
+        self.command_log.append(
+            f"[ENEMY SPAWN] Another {new_enemy.name} appeared "
+            f"at tile ({spawn_x}, {spawn_y})!"
+        )
 
     def open_chest(self):
         gold_found = random.randint(10, 50)
@@ -834,9 +888,23 @@ class ChronoGridGame:
                     elif event.key == pygame.K_DOWN:
                         items = self.inventory.get_sorted_items()
                         if items:
+                            self.inventory_selected_index = (
+                                self.inventory_selected_index + 1
+                            ) % len(items)
+
+                    elif event.key in (pygame.K_e, pygame.K_RETURN):
+                        items = self.inventory.get_sorted_items()
+                        if items: 
                             selected_item = items[self.inventory_selected_index][0]
                             self.equip_inventory_item(selected_item)
+
+                    elif event.key == pygame.K_SPACE:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            selected_item = items[self.inventory_selected_index][0]
+                            self.use_inventory_item(selected_item)
                     continue
+
                 elif event.key == pygame.K_u:
                     self.undo_last_move()
                 elif event.key == pygame.K_i:
@@ -1142,6 +1210,7 @@ class ChronoGridGame:
                 self.inventory.add_item(drop)
                 self.command_log.append(f"[ENEMY LOOT] Enemy {drop} have been Dropped, Check Your Inventory to See")
             self.command_log.append("[VICTORY] Match Ended, You Won!")
+            self.spawn_random_enemy_tile()
 
         else:
             self.current_state = "ENEMY_TURN"
