@@ -378,24 +378,35 @@ class ChronoGridGame:
 
     def gain_skill_mastery(self):
         if not self.equipped_skill:
+            self.command_log.append("[MASTERY ERROR] No skill is equipped")
             return
 
         if self.equipped_skill not in self.skill_paths:
+            self.command_log.append(f"[MASTERY ERROR] Invalid Skill: {self.equipped_skill}")
             return
 
         skill_data = self.skill_paths[self.equipped_skill]
+
+        if skill_data["mastery"] >= 10:
+            self.command_log.append("[MASTERY] This skill is already maxed!")
+            return
 
         skill_data["mastery"] += 1
         mastery = skill_data['mastery']
         self.command_log.append(f"[MASTERY]{self.equipped_skill}: {mastery}/10")
 
-        if mastery >= 10:
-            skill_data["mastery"] = 10
+        if mastery == 5:
+            self.command_log.append("[SKILL TREE] Second Skill Unlocked!")
+
+        if mastery == 10:
+            if self.equipped_skill not in self.mastered_skills:
+                self.mastered_skills.append(self.equipped_skill)
+                self.command_log.append("[SKILL TREE] Ultimate Unlocked")
 
             if self.equipped_skill not in self.mastered_skills:
                 self.mastered_skills.append(self.equipped_skill)
                 self.command_log.append(f"[MASTERED] {self.equipped_skill} has reached maximum mastery")
-                
+
     def draw_stats(self):
         center_x = WIDTH // 2
         center_y = HEIGHT // 2
@@ -1378,20 +1389,29 @@ class ChronoGridGame:
         pygame.display.flip()
 
     def get_battle_skill_button(self):
-        skills_labels = {
-            "Slash": "Slash",
-            "Heavy": "Heavy Strike",
-            "Heal": "Holy Heal",
-            "Fireball": "Fireball",
-            "Lightning Strike": "Lightning Strike",
-            "Nature's Blessing": "Nature's Blessing"
-        }
+        if not self.equipped_skill:
+            return None
 
-        if self.equipped_skill:
-            return skills_labels.get(
-                self.equipped_skill, self.equipped_skill
-            )
+        skill_data = self.skill_paths[self.equipped_skill]
+        mastery = skill_data["mastery"]
+        abilities = skill_data["abilities"]
+
+        for ability, required_mastery in reversed(abilities):
+            if mastery >= required_mastery:
+                return ability
+        return "No Skill Unlocked"
+
+    def get_current_battle_ability(self):
+        if not self.equipped_skill:
+            return None
+        skill_data = self.skill_paths[self.equipped_skill]
+        mastery = skill_data["mastery"]
+
+        for ability, required in reversed(skill_data["abilities"]):
+            if mastery >= required:
+                return ability
         return None
+    
     def handle_battle_events(self):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -1424,12 +1444,14 @@ class ChronoGridGame:
                         elif 945 <= pos[0] <= 1085 and 430 <= pos[1] <= 480:
                             self.execute_battle_attack("Heal")
                         elif 645 <= pos[0] <= 860 and 490 <= pos[1] <= 540:
-                            if self.equipped_skill:
-                                self.execute_battle_attack(self.equipped_skill)
+                            ability = self.get_current_battle_ability()
+
+                            if ability:
+                                self.execute_battle_attack(ability)
                             else: 
-                                self.command_log.append("[SKILL] No skill equipped.")
+                                self.command_log.append("[SKILL] No skill unlocked yet.")
                     elif 875 <= pos[0] <= 1085 and 490 <= pos[1] <= 540:
-                        self.leave_battle
+                        self.leave_battle()
                     
 
     def handle_level_up_events(self):
@@ -1480,6 +1502,43 @@ class ChronoGridGame:
             )
         pygame.display.flip()
 
+    def apply_battle_damage(self, dmg, skill_name):
+        self.enemy.hp = max(0, self.enemy.hp - dmg)
+
+        self.floating_texts.append(
+            FloatingText(
+                f"-{dmg}",
+                self.enemy.pixel_x + 20,
+                self.enemy.pixel_y,
+                RED
+            )
+        )
+        if self.enemy.hp <= 0:
+            self.winner = "PLAYER"
+            self.gain_skill_mastery()
+
+            tile_key = (
+                self.current_map_id,
+                self.player.x,
+                self.player.y
+            )
+            if tile_key in self.tile_encounters:
+                self.tile_encounters[tile_key]["defeated"] = True
+
+            self.player.hp = self.player.max_hp
+            exp_reward = ENEMY_ROSTER.get(self.enemy.name, {}).get("exp", 50)
+            self.gain_exp(exp_reward)
+
+            drop = get_enemy_drop(self.enemy.name)
+            if drop:
+                self.inventory.add_item(drop)
+                self.command_log.append(f"[ENEMY LOOT] {drop} dropped!")
+
+            self.command_log.append("[VICTORY] You won the battle!")
+            self.spawn_random_enemy_tile()
+        else:
+            self.current_state = "ENEMY_TURN"
+            drop = get_enemy_drop(self.enemy.name)
 
     def execute_battle_attack(self, skill):
         if not self.enemy or self.winner:
@@ -1493,9 +1552,15 @@ class ChronoGridGame:
         if skill == "Slash":
             dmg = self.player.attack_power
             self.command_log.append(f"{self.player.name} used Slash! -{dmg} HP")
+            self.apply_battle_damage(dmg, skill)
+            return
+        
         elif skill == "Heavy":
             dmg = int(self.player.attack_power * 1.5)
             self.command_log.append(f"{self.player.name} used Heavy Strike! -{dmg} HP")
+            self.apply_battle_damage(dmg, skill)
+            return
+        
         elif skill == "Heal":
             heal_amt = 25
             old_hp = self.player.hp
@@ -1516,95 +1581,81 @@ class ChronoGridGame:
 
             self.current_state = "ENEMY_TURN"
             return
-        elif skill == "Fireball":
-            if self.equipped_skill != skill:
+        else:
+            if not self.equipped_skill:
+                return
+            
+            skill_data = self.skill_paths[self.equipped_skill]
+            required_mastery = None
+
+            for ability, required in skill_data["abilities"]:
+                if ability == skill:
+                    required_mastery = required
+                    break
+
+            if required_mastery is None:
+                self.command_log.append("[SKILL] This ability does not belong to your equipped path!")
                 return
 
-            dmg = int(
-                self.player.attack_power * 1.8
-            ) + self.player.skill_power
-
-            self.command_log.append(
-                f"[SKILL] Fireball dealt {dmg} damage!"
-            )
-
-        elif skill == "Lightning Strike":
-            if self.equipped_skill != skill:
+            if skill_data["mastery"] < required_mastery:
+                self.command_log.append("[SKILL] Ability not yet unlocked!")
                 return
-            dmg = int(
-                self.player.attack_power * 2.0
-            ) + self.player.skill_power
+            self.screen_flash_timer = 12
+            self.player.trigger_attack_animation(skill)
+# FIRE 
+            if skill == "Fireball":
+                dmg = int(self.player.attack_power * 1.8) + self.player.skill_power
 
-            self.command_log.append(
-            f"[SKILL] Lightning Strike dealt {dmg} damage!"
-            )
+            elif skill == "Flame Burst":
+                dmg = int(self.player.attack_power * 2.5) + self.player.skill_power
 
-        elif skill == "Nature's Blessing":
-            if self.equipped_skill != skill:
-                return
+            elif skill == "Meteor Strike":
+                dmg = int(self.player.attack_power * 3.5) + self.player.skill_power
+# LIGHTNING
+            elif skill == "Lightning Strike":
+                dmg = int(self.player.attack_power * 2.0) + self.player.skill_power
 
-            heal_amt = 50 + self.player.skill_power
-            old_hp = self.player.hp
-            self.player.hp = min(
-                self.player.max_hp,
-                self.player.hp + heal_amt
-            )
+            elif skill == "Chain Lightning":
+                dmg = int(self.player.attack_power * 2.8) + self.player.skill_power
 
-            recovered = self.player.hp - old_hp
+            elif skill == "Thunderstorm":
+                dmg = int(self.player.attack_power * 3.6) + self.player.skill_power
+# NATURE
+            elif skill == "Nature's Blessing":
+                heal_amt = 50 + self.player.skill_power
+                old_hp = self.player.hp
 
-            self.command_log.append(
-                f"[SKILL] Nature's Blessing restored {recovered} HP!"
-            )
-
-            self.floating_texts.append(
-                FloatingText(
-                    f"+{recovered} HEAL",
-                    self.player.pixel_x + 20,
-                    self.player.pixel_y,
-                    GREEN
+                self.player.hp = min(
+                    self.player.max_hp,
+                    self.player.hp + heal_amt
                 )
-            )
-            self.current_state = "ENEMY_TURN"
+
+                recovered = self.player.hp - old_hp
+                self.command_log.append(f"[SKILL] Nature's Blessing restored {recovered} HP!")
+
+                self.floating_texts.append(
+                    FloatingText(
+                        f"+{recovered} HEAL",
+                        self.player.pixel_x + 20,
+                        self.player.pixel_y,
+                        GREEN
+                    )
+                )
+
+                self.current_state = "ENEMY_TURN"
+                return
+            elif skill == "Thorn Prison":
+                dmg = int(self.player.attack_power * 2.2) + self.player.skill_power
+
+            elif skill == "Wrath of Nature":
+                dmg = int(self.player.attack_power * 3.2) + self.player.skill_power
+
+            else:
+                return
+
+            self.command_log.append(f"[SKILL] {skill} dealt {dmg} damage!")
+            self.apply_battle_damage(dmg, skill)
             return
-
-        else:
-            return
-        self.enemy.hp -= dmg
-        self.floating_texts.append(
-            FloatingText(
-                f"-{dmg}",
-                self.enemy.pixel_x + 20,
-                self.enemy.pixel_y,
-                RED
-            )
-        )
-        if self.enemy.hp <= 0:
-            self.enemy.hp = 0
-            self.winner = "PLAYER"
-            self.gain_skill_mastery()
-
-            tile_key = (
-                self.current_map_id, self.player.x, self.player.y)
-            if tile_key in self.tile_encounters:
-                self.tile_encounters[tile_key]["defeated"] = True
-
-            self.player.hp = self.player.max_hp
-            exp_reward = ENEMY_ROSTER.get(
-                self.enemy.name, {}
-            ).get("exp", 50)
-
-            self.gain_exp(exp_reward)
-            drop = get_enemy_drop(self.enemy.name)
-
-            if drop:
-                self.inventory.add_item(drop)
-                self.command_log.append(f"[ENEMY LOOT] {drop} dropped!")
-
-            self.command_log.append("[VICTORY] You won the battle!")
-            self.spawn_random_enemy_tile()
-        else:
-
-            self.current_state = "ENEMY_TURN"
 
     def update_battle(self):
         for u in self.units:
@@ -1641,7 +1692,6 @@ class ChronoGridGame:
 
             else:
                 self.current_state = "PLAYER_TURN"
-                
     def update_recovery(self):
         if not self.is_recovering:
             return
