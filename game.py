@@ -380,16 +380,22 @@ class ChronoGridGame:
         if not self.equipped_skill:
             return
 
-        if self.equipped_skill in self.mastered_skills:
+        if self.equipped_skill not in self.skill_paths:
             return
 
-        self.skill_mastery += 1
+        skill_data = self.skill_paths[self.equipped_skill]
 
-        self.command_log.append(f"[MASTERY] {self.equipped_skill}:" f"{self.skill_mastery}/{self.skill_mastery_required}")
-        if self.skill_mastery >= self.skill_mastery_required:
-            self.mastered_skills.append(self.equipped_skill)
-            self.command_log.append(f"[MASTERED] {self.equipped_skill} has reached maximum mastery!")
+        skill_data["mastery"] += 1
+        mastery = skill_data['mastery']
+        self.command_log.append(f"[MASTERY]{self.equipped_skill}: {mastery}/10")
 
+        if mastery >= 10:
+            skill_data["mastery"] = 10
+
+            if self.equipped_skill not in self.mastered_skills:
+                self.mastered_skills.append(self.equipped_skill)
+                self.command_log.append(f"[MASTERED] {self.equipped_skill} has reached maximum mastery")
+                
     def draw_stats(self):
         center_x = WIDTH // 2
         center_y = HEIGHT // 2
@@ -1575,7 +1581,7 @@ class ChronoGridGame:
         if self.enemy.hp <= 0:
             self.enemy.hp = 0
             self.winner = "PLAYER"
-            self.gain_skill_mastery
+            self.gain_skill_mastery()
 
             tile_key = (
                 self.current_map_id, self.player.x, self.player.y)
