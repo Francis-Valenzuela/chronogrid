@@ -4,7 +4,8 @@ def get_enemy_drop(enemy_name):
     loot_table = {
         "Wild Skeleton": [
             "Health Potion",
-            "Iron Sword"
+            "Iron Sword",
+            "Fire fruit"
         ],
 
         "Dark Phantom": [

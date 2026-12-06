@@ -122,6 +122,41 @@ class ChronoGridGame:
             max_hp=100,
             attack=6
         )
+        self.skill_paths = {
+            "Fireball": {
+                "item": "Fire Fruit",
+                "abilities": [
+                    ("Fireball", 1),
+                    ("Flame Burst", 5),
+                    ("Meteor Strike", 10)
+                ],
+                "mastery": 0
+            },
+            "Lightning Strike": {
+                "item": "Lightning Book",
+                "abilities": [
+                    ("Lightning Strike", 1),
+                    ("Chain Lightning", 5),
+                    ("Thunderstorm", 10)
+                ],
+                "mastery": 0
+            },
+            "Nature's Blessing": {
+                "item": "Nature's Blessing",
+                "abilities": [
+                    ("Nature's Blessing", 1),
+                    ("Thorn Prison", 5),
+                    ("Wrath of Nature", 10)
+                ],
+                "mastery": 0
+            }
+        }
+        self.unlocked_skills = []
+        self.equipped_skill = None
+        self.mastered_skills = []
+        self.show_skill_selection = False
+        self.show_skill_tree = False
+
         self.load_map(1)
         self.game_state = "OVERWORLD"
 
@@ -192,6 +227,168 @@ class ChronoGridGame:
                 True, (200, 200, 200)
             )
             self.screen.blit(controls_text, (300, 560))
+
+    def draw_skill_selection(self):
+        panel = pygame.Rect(150, 70, 800, 570)
+
+        pygame.draw.rect(self.screen, (25, 25, 45), panel, border_radius=12)
+        pygame.draw.rect(self.screen, YELLOW, panel, 3, border_radius=12)
+
+        title = FONT_TITLE.render("SKILL TREE", True, YELLOW)
+        self.screen.blit(title, (panel.centerx - title.get_width() // 2, 85))
+
+        columns = [
+            ("Fireball", 190, (255, 110, 40), "1"),
+            ("Lightning Strike", 415, (80, 170, 255), "2"),
+            ("Nature's Blessing", 640, (80, 220, 120), "3")
+        ]
+
+        for skill_name, x, color, key in columns:
+            data = self.skill_paths[skill_name]
+            mastery = data["mastery"]
+            unlocked = skill_name in self.unlocked_skills
+            equipped = self.equipped_skill == skill_name
+
+            header = FONT_BOLD.render(skill_name, True, color)
+            self.screen.blit(header, (x, 155))
+
+            status = (
+                "EQUIPPED" if equipped
+                else "UNLOCKED" if unlocked
+                else "LOCKED"
+            )
+
+            status_text = FONT.render(status, True, GREEN if unlocked else RED)
+            self.screen.blit(status_text, (x, 185))
+
+            pygame.draw.rect(
+                self.screen, (60, 60, 60),
+                (x, 220, 160, 12)
+            )
+            pygame.draw.rect(
+                self.screen, color,
+                (x, 220, int(160 * mastery / 10), 12)
+            )
+
+            mastery_text = FONT.render(f"Mastery: {mastery}/10", True, WHITE)
+            self.screen.blit(mastery_text, (x, 240))
+
+            previous_y = 285
+
+            for index, (ability, required) in enumerate(data["abilities"]):
+                ability_unlocked = (unlocked and mastery >= required)
+                node_rect = pygame.Rect(x, previous_y, 165, 55)
+                node_color = (
+                    (45, 110, 65)
+                    if ability_unlocked
+                    else (65, 65, 75)
+                )
+
+                pygame.draw.line(
+                    self.screen, color,
+                    (x + 82, previous_y - 20),
+                    (x + 82, previous_y),
+                    3
+                )
+
+                pygame.draw.rect(
+                    self.screen, node_color,
+                    node_rect, border_radius=7
+                )
+                pygame.draw.rect(
+                    self.screen, color,
+                    node_rect, 2, border_radius=7
+                )
+                ability_text = FONT.render(
+                    ability, True, WHITE
+                )
+                self.screen.blit(
+                    ability_text,
+                    (
+                        node_rect.centerx -
+                        ability_text.get_width() // 2,
+                        node_rect.y + 5
+                    )
+                )
+
+                level_text = FONT.render(f"Mastery {required}", True, YELLOW)
+                self.screen.blit(
+                    level_text,
+                    (
+                        node_rect.centerx -
+                        level_text.get_width() // 2,
+                        node_rect.y + 30
+                    )
+                )
+
+                previous_y += 85
+
+            if unlocked:
+                equip_text = FONT_BOLD.render(
+                    f"[{key}] Equip Path",
+                    True, YELLOW
+                )
+            else:
+                equip_text = FONT.render(
+                    "Not Unlocked",
+                    True, RED
+                )
+            self.screen.blit(
+                equip_text, (x, 555)
+            )
+
+        controls = FONT.render(
+            "Press 1, 2, or 3 to equip an unlocked path | T or ESC: Close",
+            True, WHITE
+        )
+
+        self.screen.blit(
+            controls,
+            (
+                panel.centerx - controls.get_width() // 2,
+                610
+            )
+        )
+
+    def confirm_skill_choice(self, skill_name):
+        available_skills = [
+            "Fireball",
+            "Lightning Strike",
+            "Nature's Blessing"
+        ]
+        if skill_name not in available_skills:
+            return
+        if self.skill_path_locked:
+            return
+        if not self.pending_skill_item:
+            return
+        if not self.inventory.has_item(self.pending_skill_item):
+            self.command_log.append("[SKILL] Skill orb not found!")
+            return
+
+        self.inventory.remove_item(self.pending_skill_item)
+        self.equipped_skill = skill_name
+        self.unlocked_skills.append(skill_name)
+        self.skill_path_locked = True
+        self.skill_mastery = 0
+        self.show_skill_selection = False
+        self.pending_skill_choice = None
+        self.pending_skill_item = None
+        self.command_log.append(f" [NEW SKILL] {skill_name} unlocked and equipped!")
+
+    def gain_skill_mastery(self):
+        if not self.equipped_skill:
+            return
+
+        if self.equipped_skill in self.mastered_skills:
+            return
+
+        self.skill_mastery += 1
+
+        self.command_log.append(f"[MASTERY] {self.equipped_skill}:" f"{self.skill_mastery}/{self.skill_mastery_required}")
+        if self.skill_mastery >= self.skill_mastery_required:
+            self.mastered_skills.append(self.equipped_skill)
+            self.command_log.append(f"[MASTERED] {self.equipped_skill} has reached maximum mastery!")
 
     def draw_stats(self):
         center_x = WIDTH // 2
@@ -299,6 +496,33 @@ class ChronoGridGame:
             self.game_state = "LEVEL_UP"
         else:
             self.game_state = "OVERWORLD"
+
+    def gain_skill_mastery(self):
+        if not self.equipped_skill:
+            return
+        skill_data = self.skill_paths[self.equipped_skill]
+        if skill_data["mastery"] >= 10:
+            return
+
+        skill_data["mastery"] += 1
+        mastery = skill_data["mastery"]
+
+        self.command_log.append(f"[MASTERY] {self.equipped_skill}: {mastery}/10")
+
+        if mastery == 5:
+            self.command_log.append("[SKILL TREE] Second skill unlocked!")
+
+        elif mastery == 10:
+            self.command_log.append("[SKILL TREE] Ultimate skill unlocked!")
+            self.mastered_skills.append(self.equipped_skill)
+
+    def equip_skill_path(self, skill_name):
+        if skill_name not in self.unlocked_skills:
+            self.command_log.append("[SKILL] This skill path is still locked!")
+            return
+
+        self.equipped_skill = skill_name
+        self.command_log.append(f"[SKILL EQUIPPED] {skill_name} equipped!")
 
 
     def load_map(self, map_id):
@@ -583,7 +807,10 @@ class ChronoGridGame:
                 "Health Potion",
                 "Health Boost",
                 "Iron Sword",
-                "EXP Boost"
+                "EXP Boost",
+                "Fire Fruit",
+                "Lightning Book",
+                "Nature's Blessing"
             ])
             self.inventory.add_item(item)
             self.command_log.append(f"[LUCKY FOUND] {item} has been found!")
@@ -593,6 +820,9 @@ class ChronoGridGame:
             "EXP Boost",
             "Health Boost",
             "Skill Boost",
+            "Fire Fruit",
+            "Lightning Book",
+            "Nature's Blessing",
             "Steel Armor",
             "Nightfall"
         ])
@@ -635,6 +865,22 @@ class ChronoGridGame:
             self.player.skill_power += value
             self.command_log.append(f"[ITEM USED] {item_name}: +{value} Skill Power!")
 
+        elif effect == "Skill Orb":
+            skill_name = item_data.get("Skill")
+
+            if skill_name not in self.skill_paths:
+                self.command_log.append("[SKILL] Invalid Skill Item!")
+                return
+
+            if skill_name in self.unlocked_skills:
+                self.command_log.append(f"[SKILL] {skill_name} is already unlocked!")
+                return
+            
+            self.inventory.remove_item(item_name)
+            self.unlocked_skills.append(skill_name)
+            self.equipped_skill = skill_name
+            self.command_log.append(f"[SKILL UNLOCKED] {skill_name} unlocked and equiped")
+            self.show_inventory = False
         
     def equip_inventory_item(self, item_name):
         if not self.inventory.has_item(item_name):
@@ -665,9 +911,22 @@ class ChronoGridGame:
                 self.inventory.add_item(old_armor)
 
             self.command_log.append(f"[ITEM EQUIPPED]{item_name} has been equipped")
+        elif item_type == "Skill":
+            skill_name = item_data.get("Skill")
+
+            if skill_name not in self.skill_paths:
+                self.command_log.append("[SKILL] Invalid skill path!")
+                return
+            if skill_name not in self.unlocked_skills:
+                self.unlocked_skills.append(skill_name)
+                self.command_log.append(f"[SKILL UNLOCKED] {skill_name}")
+            self.equipped_skill = skill_name
+            self.command_log.append(f"[EQUIPPED] Skill: {skill_name}")
+            self.show_inventory = False
 
         else:
             self.command_log.append("[EQUIPMENT] Item cannot be equipped!")
+            
 
     def undo_last_move(self):
         if self.game_state == "OVERWORLD" and self.undo_stack and not self.player.is_moving:
@@ -887,6 +1146,20 @@ class ChronoGridGame:
 
     def handle_overworld_events(self):
         for event in pygame.event.get():
+            if self.show_skill_selection:
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_1:
+                        self.equip_skill_path("Fireball")
+                    elif event.key == pygame.K_2:
+                        self.equip_skill_path("Lightning Strike")
+                    elif event.key == pygame.K_3:
+                        self.equip_skill_path("Nature's Blessing")
+                    elif event.key in (pygame.K_t, pygame.K_ESCAPE):
+                        self.show_skill_selection = False
+                continue
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
@@ -925,6 +1198,10 @@ class ChronoGridGame:
                 elif event.key == pygame.K_c:
                     self.show_stats = not self.show_stats
                 elif event.key == pygame.K_ESCAPE:
+                    self.show_stats = False
+                elif event.key == pygame.K_t:
+                    self.show_skill_selection = True
+                    self.show_inventory = False
                     self.show_stats = False
                 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -1084,13 +1361,31 @@ class ChronoGridGame:
                 (650, log_y)
             )
             log_y += 32
+
         if self.show_inventory:
             self.draw_inventory()
         if self.show_stats:
             self.draw_stats()
+        if self.show_skill_selection:
+            self.draw_skill_selection()
 
         pygame.display.flip()
 
+    def get_battle_skill_button(self):
+        skills_labels = {
+            "Slash": "Slash",
+            "Heavy": "Heavy Strike",
+            "Heal": "Holy Heal",
+            "Fireball": "Fireball",
+            "Lightning Strike": "Lightning Strike",
+            "Nature's Blessing": "Nature's Blessing"
+        }
+
+        if self.equipped_skill:
+            return skills_labels.get(
+                self.equipped_skill, self.equipped_skill
+            )
+        return None
     def handle_battle_events(self):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -1115,16 +1410,21 @@ class ChronoGridGame:
                                 self.command_log.append(f"Kailangan mo ng Level {p_data['required_level']}!")
                 else:
                     if self.current_state == "PLAYER_TURN" and not self.player.is_moving:
-                        if 650 <= pos[0] <= 855:
-                            if 430 <= pos[1] <= 480:
-                                self.execute_battle_attack("Slash")
-                            elif 490 <= pos[1] <= 540:
-                                self.execute_battle_attack("Heavy")
-                        elif 875 <= pos[0] <= 1080:
-                            if 430 <= pos[1] <= 480:
-                                self.execute_battle_attack("Heal")
-                            elif 490 <= pos[1] <= 540:
-                                self.leave_battle()
+                        if 645 <= pos[0] <= 785 and 430 <= pos[1] <= 480:
+                            self.execute_battle_attack("Slash")
+
+                        elif 795 <= pos[0] <= 935 and 430 <= pos[1] <= 480:
+                            self.execute_battle_attack("Heavy")
+                        elif 945 <= pos[0] <= 1085 and 430 <= pos[1] <= 480:
+                            self.execute_battle_attack("Heal")
+                        elif 645 <= pos[0] <= 860 and 490 <= pos[1] <= 540:
+                            if self.equipped_skill:
+                                self.execute_battle_attack(self.equipped_skill)
+                            else: 
+                                self.command_log.append("[SKILL] No skill equipped.")
+                    elif 875 <= pos[0] <= 1085 and 490 <= pos[1] <= 540:
+                        self.leave_battle
+                    
 
     def handle_level_up_events(self):
         for event in pygame.event.get():
@@ -1176,56 +1476,128 @@ class ChronoGridGame:
 
 
     def execute_battle_attack(self, skill):
+        if not self.enemy or self.winner:
+            return
         dmg = 0
+        heal_amt = 0
+
         self.screen_flash_timer = 12
         self.player.trigger_attack_animation(skill)
 
         if skill == "Slash":
             dmg = self.player.attack_power
-            self.command_log.append(f"{self.player.name} Slash! -{dmg} HP")
-            self.floating_texts.append(FloatingText(f"⚔️ -{dmg}", self.enemy.pixel_x + 20, self.enemy.pixel_y, RED))
+            self.command_log.append(f"{self.player.name} used Slash! -{dmg} HP")
         elif skill == "Heavy":
-            dmg = int(self.player.attack_power * 1.05)
-            self.command_log.append(f"{self.player.name} Heavy Strike! -{dmg} HP")
-            self.floating_texts.append(
-                FloatingText(f"💥 -{dmg} CRIT", self.enemy.pixel_x + 20, self.enemy.pixel_y, ORANGE))
+            dmg = int(self.player.attack_power * 1.5)
+            self.command_log.append(f"{self.player.name} used Heavy Strike! -{dmg} HP")
         elif skill == "Heal":
             heal_amt = 25
-            self.player.hp = min(self.player.max_hp, self.player.hp + heal_amt)
-            self.command_log.append(f"{self.player.name} Holy Heal! +{heal_amt} HP")
+            old_hp = self.player.hp
+            self.player.hp = min(
+                self.player.max_hp, self.player.hp + heal_amt
+            )
+            recovered = self.player.hp - old_hp
+            self.command_log.append(f"{self.player.name} used Holy Heal! +{recovered} HP")
+
             self.floating_texts.append(
-                FloatingText(f"✨ +{heal_amt} HEAL", self.player.pixel_x + 20, self.player.pixel_y, GREEN))
+            FloatingText(
+                f"+{recovered} HEAL",
+                self.player.pixel_x + 20,
+                self.player.pixel_y,
+                GREEN
+            )
+        )
+
+            self.current_state = "ENEMY_TURN"
+            return
+        elif skill == "Fireball":
+            if self.equipped_skill != skill:
+                return
+
+            dmg = int(
+                self.player.attack_power * 1.8
+            ) + self.player.skill_power
+
+            self.command_log.append(
+                f"[SKILL] Fireball dealt {dmg} damage!"
+            )
+
+        elif skill == "Lightning Strike":
+            if self.equipped_skill != skill:
+                return
+            dmg = int(
+                self.player.attack_power * 2.0
+            ) + self.player.skill_power
+
+            self.command_log.append(
+            f"[SKILL] Lightning Strike dealt {dmg} damage!"
+            )
+
+        elif skill == "Nature's Blessing":
+            if self.equipped_skill != skill:
+                return
+
+            heal_amt = 50 + self.player.skill_power
+            old_hp = self.player.hp
+            self.player.hp = min(
+                self.player.max_hp,
+                self.player.hp + heal_amt
+            )
+
+            recovered = self.player.hp - old_hp
+
+            self.command_log.append(
+                f"[SKILL] Nature's Blessing restored {recovered} HP!"
+            )
+
+            self.floating_texts.append(
+                FloatingText(
+                    f"+{recovered} HEAL",
+                    self.player.pixel_x + 20,
+                    self.player.pixel_y,
+                    GREEN
+                )
+            )
             self.current_state = "ENEMY_TURN"
             return
 
+        else:
+            return
         self.enemy.hp -= dmg
+        self.floating_texts.append(
+            FloatingText(
+                f"-{dmg}",
+                self.enemy.pixel_x + 20,
+                self.enemy.pixel_y,
+                RED
+            )
+        )
         if self.enemy.hp <= 0:
             self.enemy.hp = 0
             self.winner = "PLAYER"
+            self.gain_skill_mastery
 
             tile_key = (
-                self.current_map_id,
-                self.player.x,
-                self.player.y
-            )
-
+                self.current_map_id, self.player.x, self.player.y)
             if tile_key in self.tile_encounters:
                 self.tile_encounters[tile_key]["defeated"] = True
 
             self.player.hp = self.player.max_hp
+            exp_reward = ENEMY_ROSTER.get(
+                self.enemy.name, {}
+            ).get("exp", 50)
 
-            exp_reward = ENEMY_ROSTER.get(self.enemy.name, {}).get("exp", 50)
             self.gain_exp(exp_reward)
-
             drop = get_enemy_drop(self.enemy.name)
 
             if drop:
                 self.inventory.add_item(drop)
-                self.command_log.append(f"[ENEMY LOOT] Enemy {drop} have been Dropped, Check Your Inventory to See")
-            self.command_log.append("[VICTORY] Match Ended, You Won!")
-            self.spawn_random_enemy_tile()
+                self.command_log.append(f"[ENEMY LOOT] {drop} dropped!")
 
+            self.command_log.append("[VICTORY] You won the battle!")
+            self.spawn_random_enemy_tile()
         else:
+
             self.current_state = "ENEMY_TURN"
 
     def update_battle(self):
@@ -1408,18 +1780,79 @@ class ChronoGridGame:
                 self.screen.blit(FONT_BOLD.render(txt_label, True, WHITE if can_enter else (180, 140, 140)),
                                  (p_btn.x + 12, p_btn.y + 12))
         else:
-            skills = [("Slash", "1. Basic Slash", 650, 430), ("Heavy", "2. Heavy Strike", 650, 490),
-                      ("Heal", "3. Holy Heal", 875, 430), ("Run", "4. Bumalik sa Map", 875, 490)]
-            for s_key, s_name, bx, by in skills:
-                btn = pygame.Rect(bx, by, 210, 50)
-                is_sel = (self.selected_skill == s_key)
-                pygame.draw.rect(self.screen, (60, 100, 150) if is_sel else (40, 50, 75), btn, border_radius=6)
-                pygame.draw.rect(self.screen, YELLOW if is_sel else PANEL_BORDER, btn, 2, border_radius=6)
-                self.screen.blit(FONT_BOLD.render(s_name, True, WHITE), (btn.x + 15, btn.y + 14))
+            skills = [
+                ("Slash", "Basic Slash", 645, 430, 140),
+                ("Heavy", "Heavy Strike", 795, 430, 140),
+                ("Heal", "Holy Heal", 945, 430, 140),
+            ]
 
-        log_y = 575
-        for msg in self.command_log[-3:]:
-            self.screen.blit(FONT.render(msg, True, (225, 225, 225)), (650, log_y))
-            log_y += 22
+            for s_key, s_name, bx, by, bw in skills:
+                btn = pygame.Rect(bx, by, bw, 50)
+                pygame.draw.rect(self.screen, (40, 50, 75), btn, border_radius=6)
+                pygame.draw.rect(self.screen, PANEL_BORDER, btn, 2, border_radius=6)
+
+                text = FONT_BOLD.render(s_name, True, WHITE)
+                self.screen.blit(
+                    text,
+                    (btn.centerx - text.get_width() // 2,
+                     btn.centery - text.get_height() // 2)
+                )
+
+                skill_btn = pygame.Rect(645, 490, 215, 50)
+                if self.equipped_skill:
+                    pygame.draw.rect(
+                        self.screen, (100, 65, 150),
+                        skill_btn,
+                        border_radius=6
+                    )
+
+                    pygame.draw.rect(self.screen, YELLOW, skill_btn, 2, border_radius=6)
+                    skill_label = self.get_battle_skill_button()
+                    skill_text = FONT_BOLD.render(skill_label, True, WHITE)
+                    self.screen.blit(
+                        skill_text, 
+                        (
+                            skill_btn.centerx - skill_text.get_width() // 2,
+                            skill_btn.y + 5
+                        )
+                    )
+
+                    if self.equipped_skill in self.mastered_skills:
+                        mastery_label = "MASTERED"
+                    else:
+                        if self.equipped_skill:
+                            mastery = self.skill_paths[self.equipped_skill]["mastery"]
+
+                            if mastery >= 10:
+                                mastery_label = "MASTERED"
+                            else:
+                                mastery_label = f" Mastery: {mastery}/10"
+                        else:
+                            mastery_label = "No Skill Equipped"
+
+                    mastery_text = FONT.render(mastery_label, True, YELLOW)
+                    self.screen.blit(
+                        mastery_text,
+                        (
+                            skill_btn.centerx - mastery_text.get_width() // 2, 
+                            skill_btn.y + 28
+                        )
+                    )
+                else:
+                    pygame.draw.rect(self.screen, (65, 65, 65), skill_btn, border_radius=6)
+                    self.screen.blit(
+                        FONT_BOLD.render("No Equipped Skill", True, WHITE),
+                        (skill_btn.x + 30, skill_btn.y + 14)
+                    )
+                run_btn = pygame.Rect(875, 490, 210, 50)
+                pygame.draw.rect(self.screen, (120, 55, 55), run_btn, border_radius=6)
+                run_text = FONT_BOLD.render("Run / Retreat", True, WHITE)
+                self.screen.blit(
+                    run_text, 
+                    (
+                        run_btn.centerx - run_text.get_width() // 2,
+                        run_btn.centery - run_text.get_height() //2
+                    )
+                )
 
         pygame.display.flip()

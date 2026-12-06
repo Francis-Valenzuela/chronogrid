@@ -45,6 +45,27 @@ ITEM_DATA = {
               "Description": "An old Legendary Sword. +12 Melee Attack", 
               "Attack Bonus": 12
     },
+    "Lightning Book": {
+        "Rarity": "Epic",
+        "Type": "Skill",
+        "Description": "Unlock the Lightning skill path.",
+        "Effect": "Skill Orb",
+        "Skill": "Lightning Strike"
+    },
+    "Fire Fruit": {
+       "Rarity": "Epic",
+        "Type": "Skill",
+        "Description": "Unlock the Fire skill path.",
+        "Effect": "Skill Orb",
+        "Skill": "Fireball" 
+    },
+    "Nature's Blessing": {
+        "Rarity": "Epic",
+        "Type": "Skill",
+        "Description": "Unlock the Nature skill path.",
+        "Effect": "Skill Orb",
+        "Skill": "Nature's Blessing" 
+    }
 }
 
 class Inventory:
