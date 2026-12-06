@@ -476,39 +476,48 @@ class ChronoGridGame:
         )
 
     def spawn_enemy(self):
-        theme = MAP_THEMES[self.current_map_id]
-        tile_key = (self.current_map_id, self.player.x, self.player.y)
+        tile_key = (
+            self.current_map_id,
+            self.player.x, 
+            self.player.y
+        )
 
         saved_encounter = self.tile_encounters.get(tile_key)
-
         if saved_encounter and saved_encounter["type"] == "enemy":
             self.enemy = saved_encounter["enemy"]
-        else:
+
+        else: 
+            enemy_pool = MAP_ENEMY_POOLS.get(
+                self.current_map_id,
+                [MAP_THEMES[self.current_map_id]["enemy_name"]]
+            )
+
+            enemy_name = random.choice(enemy_pool)
+            enemy_data = ENEMY_ROSTER[enemy_name]
+
             self.enemy = Unit(
-                        theme["enemy_name"],
-                        self.player.x,
-                        self.player.y,
-                        is_player=False,
-                        level=theme["enemy_level"],
-                        max_hp=theme["enemy_hp"],
-                        attack=theme["enemy_atk"]
-                    )
+                enemy_name, self.player.x, self.player.y,
+                is_player=False, 
+                level=enemy_data["level"],
+                max_hp=enemy_data["hp"],
+                attack=enemy_data["attack"]
+            )
+
             self.tile_encounters[tile_key] = {
-                "type" : "enemy",
+                "type": "enemy",
                 "enemy": self.enemy,
                 "defeated": False,
                 "last_regen_time": None
             }
-
         self.units = [self.player, self.enemy]
-        self.command_log.append(f"[ENEMY SPOTTED] A {self.enemy.name} has appeared, prepare for battle!")
+        self.command_log.append(f"[ENEMY SPOTTED] A {self.enemy.name} has appeared. Prepare for Battle!")
         self.enter_battle_scene()
 
     def spawn_random_enemy_tile(self):
         if random.random() > 0.35:
             self.command_log.append("[ENEMY SPAWN] No other enemy appeared.")
             return
-        theme = MAP_THEMES[self.current_map_id]
+        
         available_tiles = []
 
         for y in range(GRID_SIZE):
@@ -531,17 +540,21 @@ class ChronoGridGame:
                 "[ENEMY SPAWN] No available tile for another enemy."
             )
             return
+        enemy_pool = MAP_ENEMY_POOLS.get(
+            self.current_map_id, 
+            [MAP_THEMES[self.current_map_id]["enemy_name"]]
+        )
+        enemy_name = random.choice(enemy_pool)
+        enemy_data = ENEMY_ROSTER[enemy_name]
 
         spawn_x, spawn_y = random.choice(available_tiles)
 
         new_enemy = Unit(
-            theme["enemy_name"],
-            spawn_x,
-            spawn_y,
+            enemy_name, spawn_x, spawn_y,
             is_player=False,
-            level=theme["enemy_level"],
-            max_hp=theme["enemy_hp"],
-            attack=theme["enemy_atk"]
+            level=enemy_data["level"],
+            max_hp=enemy_data["hp"],
+            attack=enemy_data["attack"]
         )
 
         tile_key = (self.current_map_id, spawn_x, spawn_y)
@@ -550,7 +563,7 @@ class ChronoGridGame:
             "type": "enemy",
             "enemy": new_enemy,
             "defeated": False,
-            "last_regen_time": None
+            "last_regen_time": time.monotonic()
         }
 
         self.command_log.append(
@@ -1172,7 +1185,7 @@ class ChronoGridGame:
             self.command_log.append(f"{self.player.name} Slash! -{dmg} HP")
             self.floating_texts.append(FloatingText(f"⚔️ -{dmg}", self.enemy.pixel_x + 20, self.enemy.pixel_y, RED))
         elif skill == "Heavy":
-            dmg = int(self.player.attack_power * 1.15)
+            dmg = int(self.player.attack_power * 1.05)
             self.command_log.append(f"{self.player.name} Heavy Strike! -{dmg} HP")
             self.floating_texts.append(
                 FloatingText(f"💥 -{dmg} CRIT", self.enemy.pixel_x + 20, self.enemy.pixel_y, ORANGE))
@@ -1201,7 +1214,7 @@ class ChronoGridGame:
 
             self.player.hp = self.player.max_hp
 
-            exp_reward = 50
+            exp_reward = ENEMY_ROSTER.get(self.enemy.name, {}).get("exp", 50)
             self.gain_exp(exp_reward)
 
             drop = get_enemy_drop(self.enemy.name)

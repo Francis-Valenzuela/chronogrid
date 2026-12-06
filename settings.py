@@ -70,9 +70,9 @@ MAP_THEMES = {
         "obstacle_color": (24, 64, 38),
         "trunk_color": (102, 51, 14),
         "enemy_name": "Wild Skeleton",
-        "enemy_level": 4,
-        "enemy_hp": 150,
-        "enemy_atk": 20,
+        "enemy_level": 1,
+        "enemy_hp": 60,
+        "enemy_atk": 7,
         "obstacles": [
             (3, 3), (3, 4), (5, 2), (6, 7),
             (2, 7), (7, 2), (1, 5), (8, 5)
@@ -89,8 +89,8 @@ MAP_THEMES = {
         "mountain_shadow": (35, 35, 50),
         "enemy_name": "Dark Phantom",
         "enemy_level": 6,
-        "enemy_hp": 80,
-        "enemy_atk": 18,
+        "enemy_hp": 130,
+        "enemy_atk": 15,
         "obstacles": [
             (2, 2), (2, 3), (2, 4), (7, 5),
             (7, 6), (4, 7), (5, 7), (5, 2)
@@ -107,13 +107,67 @@ MAP_THEMES = {
         "lava_color": (255, 100, 0),
         "enemy_name": "Inferno Dragon",
         "enemy_level": 8,
-        "enemy_hp": 120,
-        "enemy_atk": 25,
+        "enemy_hp": 200,
+        "enemy_atk": 20,
         "obstacles": [
             (4, 4), (4, 5), (5, 4), (5, 5),
             (1, 8), (8, 1), (2, 2), (7, 7)
         ]
     }
+}
+
+ENEMY_ROSTER = {
+    "Wild Skeleton" : {
+        "level": 1, 
+        "hp": 60,
+        "attack": 7, 
+        "exp": 25
+    },
+    "Forest Wolf": {
+        "level": 2,
+        "hp": 75,
+        "attack": 9,
+        "exp": 35
+    }, 
+    "Cave Goblin": {
+        "level": 3,
+        "hp": 100,
+        "attack": 12,
+        "exp": 45
+    },
+    "Dark Phantom":{
+        "level": 6,
+        "hp": 130,
+        "attack": 15,
+        "exp": 65
+    },
+    "Inferno Dragon": {
+        "level": 8,
+        "hp": 200,
+        "attack": 20,
+        "exp": 100
+    },
+    "Ancient Treant": {
+        "level": 4,
+        "hp" : 200,
+        "attack": 15,
+        "exp": 150
+    },
+    "Shadow Warlord": {
+        "level": 10,
+        "hp": 400,
+        "attack": 25,
+        "exp": 200
+    }
+}
+MAP_ENEMY_POOLS = {
+    1: ["Wild Skeleton", "Forest Wolf", "Cave Goblin"],
+    2: ["Dark Phantom"],
+    3: ["Inferno Dragon"]
+}
+MAP_BOSSES = {
+    1: "Ancient Treant",
+    2: "Shadow Warlord"
 }
 
 # ==========================================
