@@ -126,29 +126,35 @@ class ChronoGridGame:
             "Fireball": {
                 "item": "Fire Fruit",
                 "abilities": [
-                    ("Fireball", 1),
+                    ("Fireball", 0),
                     ("Flame Burst", 5),
                     ("Meteor Strike", 10)
                 ],
-                "mastery": 0
+                "mastery": 0,
+                "skill_exp": 0,
+                "exp_to_next_level": 100
             },
             "Lightning Strike": {
                 "item": "Lightning Book",
                 "abilities": [
-                    ("Lightning Strike", 1),
+                    ("Lightning Strike", 0),
                     ("Chain Lightning", 5),
                     ("Thunderstorm", 10)
                 ],
-                "mastery": 0
+                "mastery": 0,
+                "skill_exp": 0,
+                "exp_to_next_level": 100
             },
             "Nature's Blessing": {
                 "item": "Nature's Blessing",
                 "abilities": [
-                    ("Nature's Blessing", 1),
+                    ("Nature's Blessing", 0),
                     ("Thorn Prison", 5),
                     ("Wrath of Nature", 10)
                 ],
-                "mastery": 0
+                "mastery": 0,
+                "skill_exp": 0,
+                "exp_to_next_level": 100
             }
         }
         self.unlocked_skills = []
@@ -156,9 +162,49 @@ class ChronoGridGame:
         self.mastered_skills = []
         self.show_skill_selection = False
         self.show_skill_tree = False
+        self.heal_cooldown = 0
+        self.heal_cooldown_max = 3
+        self.turn_delay = 1.0
+        self.turn_ready_time = 0
 
         self.load_map(1)
         self.game_state = "OVERWORLD"
+    def gain_skill_exp(self, amount=25):
+        if not self.equipped_skill:
+            return
+
+        skill_data = self.skill_paths[self.equipped_skill]
+        if skill_data["mastery"] >= 10:
+            return
+        skill_data["skill_exp"] += amount
+        self.command_log.append(
+            f"[SKILL EXP] {self.equipped_skill}: "
+            f"{skill_data['skill_exp']}/{skill_data['exp_to_next_level']}")
+
+        while (
+            skill_data["skill_exp"] >= skill_data["exp_to_next_level"]
+            and skill_data["mastery"] < 10
+        ):
+            skill_data["skill_exp"] -= skill_data["exp_to_next_level"]
+            skill_data["mastery"] += 1
+
+            skill_data["exp_to_next_level"] = int(skill_data["exp_to_next_level"] * 1.5 + 0.5)
+
+            mastery = skill_data["mastery"]
+
+            self.command_log.append(
+            f"[SKILL LEVEL UP] {self.equipped_skill}: {mastery}/10")
+
+            if mastery == 5:
+                self.command_log.append("[SKILL TREE] Second Skill Unlocked!")
+
+            if mastery == 10:
+                if self.equipped_skill not in self.mastered_skills:
+                    self.mastered_skills.append(self.equipped_skill)
+
+                self.command_log.append("[SKILL TREE] Ultimate Unlocked!")
+        if skill_data["mastery"] >= 10:
+            skill_data["skill_exp"] = 0
 
     def draw_inventory(self):
         inventory_rect = pygame.Rect(250, 100, 600, 500)
@@ -273,7 +319,19 @@ class ChronoGridGame:
             mastery_text = FONT.render(f"Mastery: {mastery}/10", True, WHITE)
             self.screen.blit(mastery_text, (x, 240))
 
-            previous_y = 285
+            if mastery >= 10:
+                exp_text = FONT.render("EXP: MAX LEVEL", True, YELLOW)
+            else: 
+                remaining_exp = max(
+                    0,
+                    data["exp_to_next_level"] - data["skill_exp"]
+                )
+                exp_text = FONT.render(
+                    f" EXP to Level: {data["skill_exp"]}/{data["exp_to_next_level"]}", 
+                    True, YELLOW)
+            self.screen.blit(exp_text, (x, 260))
+
+            previous_y = 300
 
             for index, (ability, required) in enumerate(data["abilities"]):
                 ability_unlocked = (unlocked and mastery >= required)
@@ -403,10 +461,6 @@ class ChronoGridGame:
                 self.mastered_skills.append(self.equipped_skill)
                 self.command_log.append("[SKILL TREE] Ultimate Unlocked")
 
-            if self.equipped_skill not in self.mastered_skills:
-                self.mastered_skills.append(self.equipped_skill)
-                self.command_log.append(f"[MASTERED] {self.equipped_skill} has reached maximum mastery")
-
     def draw_stats(self):
         center_x = WIDTH // 2
         center_y = HEIGHT // 2
@@ -514,25 +568,6 @@ class ChronoGridGame:
         else:
             self.game_state = "OVERWORLD"
 
-    def gain_skill_mastery(self):
-        if not self.equipped_skill:
-            return
-        skill_data = self.skill_paths[self.equipped_skill]
-        if skill_data["mastery"] >= 10:
-            return
-
-        skill_data["mastery"] += 1
-        mastery = skill_data["mastery"]
-
-        self.command_log.append(f"[MASTERY] {self.equipped_skill}: {mastery}/10")
-
-        if mastery == 5:
-            self.command_log.append("[SKILL TREE] Second skill unlocked!")
-
-        elif mastery == 10:
-            self.command_log.append("[SKILL TREE] Ultimate skill unlocked!")
-            self.mastered_skills.append(self.equipped_skill)
-
     def equip_skill_path(self, skill_name):
         if skill_name not in self.unlocked_skills:
             self.command_log.append("[SKILL] This skill path is still locked!")
@@ -631,6 +666,7 @@ class ChronoGridGame:
         self.enemy.facing_row = 1  # Face left
 
         self.current_state = "PLAYER_TURN"
+        self.turn_ready_time = time.monotonic()
 
     def leave_battle(self):
         x, y = self.overworld_position
@@ -1435,7 +1471,9 @@ class ChronoGridGame:
                             else:
                                 self.command_log.append(f"Kailangan mo ng Level {p_data['required_level']}!")
                 else:
-                    if self.current_state == "PLAYER_TURN" and not self.player.is_moving:
+                    if (self.current_state == "PLAYER_TURN" 
+                        and time.monotonic() >= self.turn_ready_time
+                        and not self.player.is_moving):
                         if 645 <= pos[0] <= 785 and 430 <= pos[1] <= 480:
                             self.execute_battle_attack("Slash")
 
@@ -1450,8 +1488,8 @@ class ChronoGridGame:
                                 self.execute_battle_attack(ability)
                             else: 
                                 self.command_log.append("[SKILL] No skill unlocked yet.")
-                    elif 875 <= pos[0] <= 1085 and 490 <= pos[1] <= 540:
-                        self.leave_battle()
+                        elif 875 <= pos[0] <= 1085 and 490 <= pos[1] <= 540:
+                            self.leave_battle()
                     
 
     def handle_level_up_events(self):
@@ -1515,7 +1553,6 @@ class ChronoGridGame:
         )
         if self.enemy.hp <= 0:
             self.winner = "PLAYER"
-            self.gain_skill_mastery()
 
             tile_key = (
                 self.current_map_id,
@@ -1528,6 +1565,8 @@ class ChronoGridGame:
             self.player.hp = self.player.max_hp
             exp_reward = ENEMY_ROSTER.get(self.enemy.name, {}).get("exp", 50)
             self.gain_exp(exp_reward)
+            skill_exp_reward = 25 + max(0, self.enemy.level - 1) * 15
+            self.gain_skill_exp(skill_exp_reward)
 
             drop = get_enemy_drop(self.enemy.name)
             if drop:
@@ -1538,6 +1577,7 @@ class ChronoGridGame:
             self.spawn_random_enemy_tile()
         else:
             self.current_state = "ENEMY_TURN"
+            self.turn_ready_time = time.monotonic() + self.turn_delay
             drop = get_enemy_drop(self.enemy.name)
 
     def execute_battle_attack(self, skill):
@@ -1562,6 +1602,13 @@ class ChronoGridGame:
             return
         
         elif skill == "Heal":
+            if self.heal_cooldown > 0:
+                self.command_log.append(f"[HEAL] Cooldown: {self.heal_cooldown} turns remaining")
+                return
+
+            if self.player.hp >= self.player.max_hp:
+                self.command_log.append("[HEAL] Your HP is already full")
+                return
             heal_amt = 25
             old_hp = self.player.hp
             self.player.hp = min(
@@ -1578,8 +1625,9 @@ class ChronoGridGame:
                 GREEN
             )
         )
-
+            self.heal_cooldown = self.heal_cooldown_max
             self.current_state = "ENEMY_TURN"
+            self.turn_ready_time = time.monotonic() + self.turn_delay
             return
         else:
             if not self.equipped_skill:
@@ -1643,6 +1691,7 @@ class ChronoGridGame:
                 )
 
                 self.current_state = "ENEMY_TURN"
+                self.turn_ready_time = time.monotonic() + self.turn_delay
                 return
             elif skill == "Thorn Prison":
                 dmg = int(self.player.attack_power * 2.2) + self.player.skill_power
@@ -1667,7 +1716,10 @@ class ChronoGridGame:
             if fx.timer <= 0:
                 self.floating_texts.remove(fx)
 
-        if self.current_state == "ENEMY_TURN" and not self.winner:
+        if (
+            self.current_state == "ENEMY_TURN" 
+            and not self.winner 
+            and time.monotonic() >= self.turn_ready_time):
             enemy_dmg = max(1, self.enemy.attack_power - self.player.defense)
             self.player.hp -= enemy_dmg
             self.screen_flash_timer = 12
@@ -1691,7 +1743,10 @@ class ChronoGridGame:
                 self.current_state = "PLAYER_TURN"
 
             else:
+                if self.heal_cooldown > 0:
+                    self.heal_cooldown -= 1
                 self.current_state = "PLAYER_TURN"
+                self.turn_ready_time = time.monotonic() + self.turn_delay
     def update_recovery(self):
         if not self.is_recovering:
             return
@@ -1821,6 +1876,19 @@ class ChronoGridGame:
             flash.fill((255, 50, 50, 80))
             self.screen.blit(flash, (0, 0))
 
+        if self.current_state == "PLAYER_TURN":
+            turn_text = "YOUR TURN"
+            turn_color = GREEN
+        else:
+            turn_text = "ENEMY TURN"
+            turn_color = RED
+        turn_surface = FONT_BOLD.render(turn_text, True, turn_color)
+        self.screen.blit(turn_surface,
+            (
+        865 - turn_surface.get_width() // 2, 370
+            )
+        )
+
         menu_box = pygame.Rect(630, 410, 470, 270)
         pygame.draw.rect(self.screen, PANEL_BG, menu_box, border_radius=10)
         pygame.draw.rect(self.screen, PANEL_BORDER, menu_box, 2, border_radius=10)
@@ -1844,8 +1912,26 @@ class ChronoGridGame:
 
             for s_key, s_name, bx, by, bw in skills:
                 btn = pygame.Rect(bx, by, bw, 50)
-                pygame.draw.rect(self.screen, (40, 50, 75), btn, border_radius=6)
-                pygame.draw.rect(self.screen, PANEL_BORDER, btn, 2, border_radius=6)
+                if s_key == "Heal" and self.heal_cooldown > 0:
+                    button_color = (65, 65, 65)
+                    border_color = (120, 120, 120)
+                    button_label = f"LOCKED ({self.heal_cooldown})"
+                    text_color = (170, 170, 170)
+                else:
+                    button_color = (40, 50, 75)
+                    border_color = PANEL_BORDER
+                    button_label = s_name
+                    text_color = WHITE
+
+                pygame.draw.rect(self.screen, button_color, btn, border_radius=6)
+                pygame.draw.rect(self.screen, border_color, btn, 2, border_radius=6)
+
+                text = FONT_BOLD.render(button_label, True, text_color)
+                self.screen.blit(
+                    text,
+                    (btn.centerx - text.get_width() // 2,
+                    btn.centery - text.get_height() // 2)
+                )
 
                 text = FONT_BOLD.render(s_name, True, WHITE)
                 self.screen.blit(
