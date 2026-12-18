@@ -33,6 +33,8 @@ class ChronoGridGame:
         self.show_inventory = False
         self.inventory_selected_index = 0
         self.show_stats = False
+        self.skill_boost_bonus = 0
+        self.skill_boost_end_time = 0
 
         self.grid_map = None
         self.player = None
@@ -113,6 +115,8 @@ class ChronoGridGame:
     def init_game(self, gender):
         self.selected_gender = gender
         self.tile_encounters = {}
+        self.skill_boost_bonus = 0
+        self.skill_boost_end_time = 0
         self.player = Unit(
             "Paladin Knight" if gender == "Male" else "Valkyrie Knight",
             1, 1,
@@ -205,6 +209,22 @@ class ChronoGridGame:
                 self.command_log.append("[SKILL TREE] Ultimate Unlocked!")
         if skill_data["mastery"] >= 10:
             skill_data["skill_exp"] = 0
+
+    def update_skill_boost(self):
+        if self.skill_boost_bonus > 0:
+            if time.monotonic() >= self.skill_boost_end_time:
+                self.skill_boost_bonus = 0
+                self.skill_boost_end_time = 0
+                self.command_log.append("[SKILL BOOST] Temporary Skill Boost has Expired!")
+
+    def get_effective_skill_power(self):
+        return self.player.skill_power + self.skill_boost_bonus
+
+    def get_skill_boost_remaining(self):
+        if self.skill_boost_bonus <= 0:
+            return 0
+        return max(0, self.skill_boost_end_time - time.monotonic())
+    
 
     def draw_inventory(self):
         inventory_rect = pygame.Rect(250, 100, 600, 500)
@@ -915,8 +935,9 @@ class ChronoGridGame:
 
         elif effect == "Skill Power":
             self.inventory.remove_item(item_name)
-            self.player.skill_power += value
-            self.command_log.append(f"[ITEM USED] {item_name}: +{value} Skill Power!")
+            self.skill_boost_bonus = value
+            self.skill_boost_end_time = time.monotonic() + 120
+            self.command_log.append(f"[ITEM USED] {item_name:} +{value} Skill Power for 2 minutes")
 
         elif effect == "Skill Orb":
             skill_name = item_data.get("Skill")
@@ -993,6 +1014,8 @@ class ChronoGridGame:
 
     def run(self):
         while True:
+            self.update_skill_boost()
+
             if self.game_state == "START_MENU":
                 self.handle_start_menu_events()
                 self.render_start_menu()
@@ -1650,27 +1673,28 @@ class ChronoGridGame:
                 return
             self.screen_flash_timer = 12
             self.player.trigger_attack_animation(skill)
+            skill_power = self.get_effective_skill_power()
 # FIRE 
             if skill == "Fireball":
-                dmg = int(self.player.attack_power * 1.8) + self.player.skill_power
+                dmg = int(self.player.attack_power * 1.8) + skill_power
 
             elif skill == "Flame Burst":
-                dmg = int(self.player.attack_power * 2.5) + self.player.skill_power
+                dmg = int(self.player.attack_power * 2.5) + skill_power
 
             elif skill == "Meteor Strike":
-                dmg = int(self.player.attack_power * 3.5) + self.player.skill_power
+                dmg = int(self.player.attack_power * 3.5) + skill_power
 # LIGHTNING
             elif skill == "Lightning Strike":
-                dmg = int(self.player.attack_power * 2.0) + self.player.skill_power
+                dmg = int(self.player.attack_power * 2.0) + skill_power
 
             elif skill == "Chain Lightning":
-                dmg = int(self.player.attack_power * 2.8) + self.player.skill_power
+                dmg = int(self.player.attack_power * 2.8) + skill_power
 
             elif skill == "Thunderstorm":
-                dmg = int(self.player.attack_power * 3.6) + self.player.skill_power
+                dmg = int(self.player.attack_power * 3.6) + skill_power
 # NATURE
             elif skill == "Nature's Blessing":
-                heal_amt = 50 + self.player.skill_power
+                heal_amt = 50 + skill_power
                 old_hp = self.player.hp
 
                 self.player.hp = min(
@@ -1694,10 +1718,10 @@ class ChronoGridGame:
                 self.turn_ready_time = time.monotonic() + self.turn_delay
                 return
             elif skill == "Thorn Prison":
-                dmg = int(self.player.attack_power * 2.2) + self.player.skill_power
+                dmg = int(self.player.attack_power * 2.2) + skill_power
 
             elif skill == "Wrath of Nature":
-                dmg = int(self.player.attack_power * 3.2) + self.player.skill_power
+                dmg = int(self.player.attack_power * 3.2) + skill_power
 
             else:
                 return
@@ -1863,6 +1887,12 @@ class ChronoGridGame:
         self.screen.blit(FONT_BOLD.render(f"{self.player.name}", True, WHITE), (140, 245))
         self.screen.blit(FONT.render(f"LVL {self.player.level}", True, YELLOW), (400, 245))
         self.screen.blit(FONT.render(f"HP: {self.player.hp} / {self.player.max_hp}", True, WHITE), (140, 275))
+        if self.skill_boost_bonus > 0:
+            remaining = self.get_skill_boost_remaining()
+            minutes = int(remaining // 60)
+            seconds = int(remaining % 60)
+            boost_text = FONT.render(f"SKILL BOOST: +{self.skill_boost_bonus} ({minutes}: {seconds: 02d})", True, YELLOW)
+            self.screen.blit(boost_text, (140, 315))
         pygame.draw.rect(self.screen, (50, 50, 50), (140, 300, 340, 12))
         p_hp_w = int(340 * max(0, self.player.hp / self.player.max_hp))
         pygame.draw.rect(self.screen, GREEN if p_hp_w > 100 else RED, (140, 300, p_hp_w, 12))

@@ -24,7 +24,7 @@ ITEM_DATA = {
           "Type": "Consumable",
           "Description": "Restores 100 HP",
           "Effect": "Heal", 
-          "Attack Bonus": 100
+          "Value": 100
     },
     "Steel Armor": {
               "Rarity": "Rare", 
@@ -35,7 +35,7 @@ ITEM_DATA = {
     "Skill Boost": {
               "Rarity": "Epic", 
               "Type": "Consumable",
-              "Description": "Permanently Increases Skill Power by 5",
+              "Description": "Temporarily Increases Skill Power by 5 for 2 minutes.",
               "Effect": "Skill Power", 
               "Value": 5
     },
