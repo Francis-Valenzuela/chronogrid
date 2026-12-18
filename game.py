@@ -33,6 +33,9 @@ class ChronoGridGame:
         self.show_inventory = False
         self.inventory_selected_index = 0
         self.show_stats = False
+        self.show_shop = False
+        self.shop_mode = "BUY"
+        self.shop_selected_index = 0
         self.skill_boost_bonus = 0
         self.skill_boost_end_time = 0
 
@@ -1001,7 +1004,124 @@ class ChronoGridGame:
         else:
             self.command_log.append("[EQUIPMENT] Item cannot be equipped!")
             
+    def open_shop(self):
+        self.show_shop = True
+        self.show_inventory = False
+        self.show_stats = False
+        self.show_skill_selection = False
+        self.shop_mode = "BUY"
+        self.shop_selected_index = 0
+        self.command_log.append("[SHOP] Welcome to the Shop!")
 
+    def get_shop_items(self):
+        if self.shop_mode == "BUY":
+            return list(ITEM_DATA.keys())
+        return list(self.inventory.items.keys())
+
+    def buy_shop_item(self, item_name):
+        item_data = ITEM_DATA.get(item_name)
+        if not item_data:
+            return
+
+        price = item_data.get("Buy Price", 0)
+
+        if not self.inventory.spend_gold(price):
+            self.command_log.append(f"[SHOP] Not enough gold to buy {item_name}!")
+            return
+        self.inventory.add_item(item_name)
+        self.command_log.append(f"[SHOP] Purchased {item_name} for {price} Gold")
+
+    def sell_shop_item(self, item_name):
+        if not self.inventory.has_item(item_name):
+            self.command_log.append("[SHOP] You do not own this item!")
+            return
+
+        item_data = ITEM_DATA.get(item_name, {})
+        price = item_data.get("Sell Price", 0)
+
+        if price <= 0:
+            self.command_log.append(f" [SHOP] {item_name} cannot be sold!")
+            return
+        if self.inventory.remove_item(item_name):
+            self.inventory.add_gold(price)
+        self.command_log.append(f"[SHOP] Sold {item_name} for {price} Gold.")
+
+    def draw_shop(self):
+        panel = pygame.Rect(200, 60, 750, 600)
+        pygame.draw.rect(
+            self.screen, (30, 30, 48),
+            panel, border_radius=12
+        )
+        pygame.draw.rect(
+            self.screen, YELLOW,
+            panel, 3, border_radius=12
+        )
+        title = FONT_TITLE.render("CHRONOGRID SHOP", True, YELLOW)
+        self.screen.blit(
+            title, (panel.centerx - title.get_width() // 2, 80)
+        )
+        gold_text = FONT_BOLD.render(
+            f"Gold: {self.inventory.gold}", True, YELLOW
+        )
+        self.screen.blit(gold_text, (240, 140))
+
+        mode_text = FONT_BOLD.render(
+            f"MODE: {self.shop_mode}", 
+            True, GREEN if self.shop_mode == "BUY" else RED
+        )
+        self.screen.blit(mode_text, (650, 140))
+
+        items = self.get_shop_items()
+
+        if not items:
+            empty_text = FONT.render(
+                "No items available.", 
+                True, WHITE
+            )
+            self.screen.blit(empty_text, (250, 230))
+
+        else: 
+            self.shop_selected_index %= len(items)
+
+            for index, item_name in enumerate(items):
+                item_data = ITEM_DATA.get(item_name, {})
+                rarity = item_data.get("Rarity", "Unknown")
+
+                if self.shop_mode == "BUY":
+                    price = item_data.get("Buy Price", 0)
+                    quantity = self.inventory.items.get(item_name, 0)
+                    detail = f"Price {price} Gold | Owned {quantity}"
+                else:
+                    price = item_data.get("Sell Price", 0)
+                    quantity = self.inventory.items.get(item_name, 0)
+                    detail = f"Sell: {price} Gold | Quantity: {quantity}"
+                color = YELLOW if index == self.shop_selected_index else WHITE
+                item_text = FONT.render(
+                    f"{'>' if index == self.shop_selected_index else ' '}"
+                    f"[{rarity}] {item_name}",
+                    True, color
+                )
+                self.screen.blit(item_text, (245, 200 + index * 32))
+                detail_text = FONT.render(detail, True, (190, 190, 190))
+                self.screen.blit(detail_text, (620, 200 + index * 32))
+            selected_item = items[self.shop_selected_index]
+            selected_data = ITEM_DATA.get(selected_item, {})
+            description = FONT.render(
+                selected_data.get("Description", ""),
+                True, WHITE
+                )
+            self.screen.blit(description, (245, 535))
+
+        controls = FONT.render(
+            "UP/DOWN: Select | ENTER: Buy/Sell | TAB: Switch Mode",
+            True, WHITE
+        )
+        self.screen.blit(controls, (245, 575))
+        close_text = FONT.render(
+            "P or ESC: Close Shop", True, YELLOW
+        )
+        self.screen.blit(close_text, (245, 610))
+            
     def undo_last_move(self):
         if self.game_state == "OVERWORLD" and self.undo_stack and not self.player.is_moving:
             prev_x, prev_y = self.undo_stack.pop()
@@ -1236,6 +1356,44 @@ class ChronoGridGame:
                     elif event.key in (pygame.K_t, pygame.K_ESCAPE):
                         self.show_skill_selection = False
                 continue
+            if self.show_shop:
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_p):
+                        self.show_shop = False
+                    elif event.key == pygame.K_TAB:
+                        self.shop_mode = (
+                            "SELL" if self.shop_mode == "BUY" else "BUY"
+                        )
+                        self.shop_selected_index = 0
+                    elif event.key == pygame.K_UP:
+                        items = self.get_shop_items()
+                        if items:
+                            self.shop_selected_index =  (
+                                self.shop_selected_index - 1
+                            ) % len(items)
+                    elif event.key == pygame.K_DOWN:
+                        items = self.get_shop_items()
+                        if items:
+                            self.shop_selected_index = (
+                                self.shop_selected_index + 1
+                            ) % len(items)
+                    elif event.key == pygame.K_RETURN:
+                        items = self.get_shop_items()
+                        if items:
+                            selected_item = items[self.shop_selected_index]
+                            if self.shop_mode == "BUY":
+                                self.buy_shop_item(selected_item)
+                            else: 
+                                self.sell_shop_item(selected_item)
+                                remaining_items = self.get_shop_items()
+                                if remaining_items:
+                                    self.shop_selected_index %= len(remaining_items)
+                                else:
+                                    self.shop_selected_index = 0
+                    continue                
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
@@ -1271,6 +1429,8 @@ class ChronoGridGame:
                     self.undo_last_move()
                 elif event.key == pygame.K_i:
                     self.show_inventory = True
+                elif event.key == pygame.K_p:
+                    self.open_shop()
                 elif event.key == pygame.K_c:
                     self.show_stats = not self.show_stats
                 elif event.key == pygame.K_ESCAPE:
@@ -1282,9 +1442,10 @@ class ChronoGridGame:
                 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
-                stats_btn = pygame.Rect(650, 440, 135, 36)
-                inventory_btn = pygame.Rect(800, 440, 135, 36)
-                upgrade_btn = pygame.Rect(950, 440, 130, 36)
+                stats_btn = pygame.Rect(650, 440, 100, 36)
+                inventory_btn = pygame.Rect(758, 440, 100, 36)
+                shop_btn = pygame.Rect(866, 440, 100, 36)
+                upgrade_btn = pygame.Rect(974, 440, 106, 36)
 
                 if stats_btn.collidepoint(pos):
                     self.show_stats = not self.show_stats
@@ -1299,6 +1460,9 @@ class ChronoGridGame:
                         self.game_state = "LEVEL_UP"
                     else:
                         self.command_log.append("[UPGRADE] No upgrade points available.")
+                elif shop_btn.collidepoint(pos):
+                    self.open_shop()
+                    return
 
                 undo_btn = pygame.Rect(650, 395, 430, 38)
                 if undo_btn.collidepoint(pos):
@@ -1403,8 +1567,9 @@ class ChronoGridGame:
 
         inventory = sum(self.inventory.items.values())
         buttons = [
-            (pygame.Rect(650, 440, 135, 36), "STATS"),
-            (pygame.Rect(800, 440, 135, 36), "INVENTORY"),
+            (pygame.Rect(650, 440, 100, 36), "STATS"),
+            (pygame.Rect(758, 440, 100, 36), "INVENTORY"),
+            (pygame.Rect(866, 440, 100, 36), "SHOP"),
             (pygame.Rect(950, 440, 130, 36), "UPGRADES")
         ]
         mouse_pos = pygame.mouse.get_pos()
@@ -1444,6 +1609,8 @@ class ChronoGridGame:
             self.draw_stats()
         if self.show_skill_selection:
             self.draw_skill_selection()
+        if self.show_shop:
+            self.draw_shop()
 
         pygame.display.flip()
 
