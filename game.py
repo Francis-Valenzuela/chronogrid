@@ -38,6 +38,7 @@ class ChronoGridGame:
         self.shop_selected_index = 0
         self.skill_boost_bonus = 0
         self.skill_boost_end_time = 0
+        self.show_pause_menu = False
 
         self.grid_map = None
         self.player = None
@@ -174,8 +175,22 @@ class ChronoGridGame:
         self.turn_delay = 1.0
         self.turn_ready_time = 0
 
+        self.show_inventory = False
+        self.show_stats = False
+        self.show_shop = False
+        self.show_skill_selection = False
+        self.return_state_after_level_up = "MAIN_HUB"
+        self.game_state = "MAIN_HUB"
+    def start_adventure(self):
+        self.show_inventory = False
+        self.show_stats = False
+        self.show_shop = False
+        self.show_skill_selection = False
+
+        self.return_state_after_level_up = "OVERWORLD"
         self.load_map(1)
         self.game_state = "OVERWORLD"
+
     def gain_skill_exp(self, amount=25):
         if not self.equipped_skill:
             return
@@ -589,7 +604,7 @@ class ChronoGridGame:
         if self.player.upgrade_points > 0:
             self.game_state = "LEVEL_UP"
         else:
-            self.game_state = "OVERWORLD"
+            self.game_state = self.return_state_after_level_up
 
     def equip_skill_path(self, skill_name):
         if skill_name not in self.unlocked_skills:
@@ -1144,6 +1159,11 @@ class ChronoGridGame:
                 self.handle_selection_events()
                 self.render_selection_screen()
 
+            elif self.game_state == "MAIN_HUB":
+                self.handle_main_hub_events()
+                self.player.update_animation()
+                self.render_main_hub()
+
             elif self.game_state == "OVERWORLD":
                 self.handle_overworld_events()
                 self.update_overworld()
@@ -1240,6 +1260,119 @@ class ChronoGridGame:
                 elif 620 <= pos[0] <= 840 and 280 <= pos[1] <= 490:
                     self.init_game("Female")
 
+    def handle_main_hub_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    self.show_inventory = False
+                    self.show_stats = False
+                    self.show_shop = False
+                    self.show_skill_selection = False
+                elif event.key == pygame.K_RETURN:
+                    if not any([
+                        self.show_inventory,
+                        self.show_stats, 
+                        self.show_shop,
+                        self.show_skill_selection 
+                    ]):
+                        self.start_adventure()
+                elif self.show_inventory:
+                    if event.key == pygame.K_UP:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            self.inventory_selected_index = (
+                                self.inventory_selected_index - 1
+                            ) % len(items)
+                    elif event.key == pygame.K_DOWN:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            self.inventory_selected_index = (
+                                self.inventory_selected_index - 1
+                            ) % len(items)
+                    elif event.key == pygame.K_SPACE:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            item = items[self.inventory_selected_index][0]
+                            self.use_inventory_item(item)
+                    elif event.key == pygame.K_e:
+                        items = self.inventory.get_sorted_items()
+                        if items:
+                            item = items[self.inventory_selected_index][0]
+                            self.equip_inventory_item(item)
+                    elif event.key == pygame.K_i:
+                        self.show_inventory = False
+
+                elif self.show_shop:
+                    if event.key == pygame.K_TAB:
+                        self.shop_mode = (
+                            "SELL" if self.shop_mode == "BUY" else "BUY"
+                        )
+                        self.shop_selected_index = 0
+                    elif event.key in (pygame.K_UP, pygame.K_DOWN):
+                        items = self.get_shop_items()
+                        if items:
+                            change = -1 if event.key == pygame.K_UP else 1
+                            self.shop_selected_index = (
+                                self.shop_selected_index + change
+                            ) % len(items)
+                    elif event.key == pygame.K_RETURN:
+                        items = self.get_shop_items()
+                        if items:
+                            item = items[self.shop_selected_index]
+                            if self.shop_mode == "BUY":
+                                self.buy_shop_item(item)
+                            else:
+                                self.sell_shop_item(item)
+
+                                remaining = self.get_shop_items()
+                                self.shop_selected_index = (
+                                    self.shop_selected_index % len(remaining)
+                                    if remaining else 0
+                                )
+                    elif event.key == pygame.K_p:
+                        self.show_shop = False
+
+                elif self.show_skill_selection:
+                    if event.key == pygame.K_1:
+                        self.equip_skill_path("Fireball")
+                    elif event.key == pygame.K_2:
+                        self.equip_skill_path("Lightning Strike")
+                    elif event.key == pygame.K_3:
+                        self.equip_skill_path("Nature's Blessing")
+                    elif event.key == pygame.K_t:
+                        self.show_skill_selection = False
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = event.pos
+                if any([
+                    self.show_inventory,
+                    self.show_stats,
+                    self.show_shop,
+                    self.show_skill_selection
+                ]):
+                    continue
+                if self.hub_play_btn.collidepoint(pos):
+                    self.start_adventure()
+                elif self.hub_inventory_btn.collidepoint(pos):
+                    self.show_inventory = True
+                elif self.hub_shop_btn.collidepoint(pos):
+                    self.open_shop()
+                elif self.hub_skill_btn.collidepoint(pos):
+                    self.show_skill_selection = True
+                elif self.hub_stats_btn.collidepoint(pos):
+                    self.show_stats = True
+                elif self.hub_upgrade_btn.collidepoint(pos):
+                    if self.player.upgrade_points > 0:
+                        self.return_state_after_level_up = "MAIN_HUB"
+                        self.game_state = "LEVEL_UP"
+                    else:
+                        self.command_log.append("[UPGRADE] No upgrade points available.")
+                elif self.hub_quest_btn.collidepoint(pos):
+                    self.command_log.append("[QUEST] Story Quest will be available soon!")
+    
     def render_selection_screen(self):
 
         # 1. Draw the forest background
@@ -1340,8 +1473,158 @@ class ChronoGridGame:
 
         pygame.display.flip()
 
+    def render_main_hub(self):
+
+        if self.selection_background:
+            self.screen.blit(self.selection_background, (0, 0))
+        else:
+            self.screen.fill((20, 24, 33))
+
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((5, 5, 20, 145))
+        self.screen.blit(overlay, (0, 0))
+
+        title = FONT_TITLE.render("CHRONOGRID", True, YELLOW)
+        self.screen.blit(title,(WIDTH // 2 - title.get_width() // 2, 25))
+
+        subtitle = FONT.render(
+            "THE SHATTERED TIMELINE", True,WHITE
+        )
+        self.screen.blit(
+        subtitle,
+        (WIDTH // 2 - subtitle.get_width() // 2, 75)
+        )
+
+        info_panel = pygame.Rect(25, 20, 230, 85)
+        pygame.draw.rect(self.screen, PANEL_BG, info_panel, border_radius=8)
+        pygame.draw.rect(self.screen, YELLOW, info_panel, 2, border_radius=8)
+
+        self.screen.blit(FONT_BOLD.render(self.player.name, True, WHITE),(40, 32))
+
+        self.screen.blit(FONT.render(f"Level {self.player.level}", True, YELLOW),(40, 58))
+
+        self.screen.blit(FONT.render(f"Gold: {self.inventory.gold}",True, YELLOW),(40, 80))
+
+        character_panel = pygame.Rect(380, 145, 390, 390)
+        pygame.draw.rect(self.screen, PANEL_BG, character_panel, border_radius=15)
+        pygame.draw.rect(self.screen, GOLD_BORDER, character_panel, 4, border_radius=15)
+
+        character_title = FONT_BOLD.render( "YOUR CHARACTER",True, YELLOW)
+        self.screen.blit(
+            character_title,
+            (
+                character_panel.centerx - character_title.get_width() // 2,
+                170
+            )
+        )
+
+        character_sprite = self.selection_sprites.get(
+            self.selected_gender
+        )
+
+        if character_sprite:
+            enlarged_sprite = pygame.transform.scale(
+                character_sprite, (190, 190)
+            )
+
+            self.screen.blit(
+                enlarged_sprite,
+                (
+                    character_panel.centerx - 95,
+                    235
+                )
+            )
+        name_text = FONT_BOLD.render(self.player.name, True, WHITE)
+        self.screen.blit(
+            name_text,
+            (
+                character_panel.centerx - name_text.get_width() // 2,
+                450
+            )
+        )
+
+        self.hub_inventory_btn = pygame.Rect(35, 180, 230, 55)
+        self.hub_skill_btn = pygame.Rect(35, 250, 230, 55)
+        self.hub_upgrade_btn = pygame.Rect(35, 320, 230, 55)
+
+        self.hub_shop_btn = pygame.Rect(885, 180, 230, 55)
+        self.hub_quest_btn = pygame.Rect(885, 250, 230, 55)
+        self.hub_stats_btn = pygame.Rect(885, 320, 230, 55)
+
+        buttons = [
+            (self.hub_inventory_btn, "INVENTORY"),
+            (self.hub_skill_btn, "SKILL TREE"),
+            (self.hub_upgrade_btn, "UPGRADES"),
+            (self.hub_shop_btn, "SHOP"),
+            (self.hub_quest_btn, "QUESTS"),
+            (self.hub_stats_btn, "CHARACTER STATS")
+        ]
+
+        mouse_pos = pygame.mouse.get_pos()
+
+        for rect, label in buttons:
+            hovered = rect.collidepoint(mouse_pos)
+            color = ((85, 100, 155) if hovered else (40, 45, 80))
+
+            pygame.draw.rect(self.screen, color, rect, border_radius=8)
+            pygame.draw.rect(self.screen, YELLOW, rect, 2, border_radius=8)
+
+            text = FONT_BOLD.render(label, True, WHITE)
+            self.screen.blit(
+                text,
+                (
+                    rect.centerx - text.get_width() // 2,
+                    rect.centery - text.get_height() // 2
+                )
+            )
+
+        self.hub_play_btn = pygame.Rect(430, 580, 290, 75)
+
+        pygame.draw.rect(
+            self.screen, (190, 145, 35),
+            self.hub_play_btn, border_radius=10
+        )
+
+        pygame.draw.rect(
+            self.screen, YELLOW,
+            self.hub_play_btn, 3, border_radius=10
+        )
+
+        play_text = FONT_TITLE.render("PLAY", True, WHITE)
+
+        self.screen.blit(
+            play_text,
+            (
+                self.hub_play_btn.centerx - play_text.get_width() // 2,
+                self.hub_play_btn.centery - play_text.get_height() // 2
+            )
+        )
+        if self.show_inventory:
+            self.draw_inventory()
+        if self.show_shop:
+            self.draw_shop()
+        if self.show_skill_selection:
+            self.draw_skill_selection()
+        if self.show_stats:
+            self.draw_stats()
+
+        pygame.display.flip()
+
     def handle_overworld_events(self):
         for event in pygame.event.get():
+            if self.show_pause_menu:
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        self.show_pause_menu = False
+                    elif event.key == pygame.K_r:
+                        self.show_pause_menu = False
+                    elif event.key == pygame.K_m:
+                        self.show_pause_menu = False
+                        self.game_state = "MAIN_HUB"
+                continue
             if self.show_skill_selection:
                 if event.type == pygame.QUIT:
                     pygame.quit()
@@ -1355,6 +1638,7 @@ class ChronoGridGame:
                         self.equip_skill_path("Nature's Blessing")
                     elif event.key in (pygame.K_t, pygame.K_ESCAPE):
                         self.show_skill_selection = False
+                    
                 continue
             if self.show_shop:
                 if event.type == pygame.QUIT:
@@ -1434,7 +1718,10 @@ class ChronoGridGame:
                 elif event.key == pygame.K_c:
                     self.show_stats = not self.show_stats
                 elif event.key == pygame.K_ESCAPE:
-                    self.show_stats = False
+                    if self.show_stats: 
+                        self.show_stats = False
+                    else:
+                        self.show_pause_menu = True
                 elif event.key == pygame.K_t:
                     self.show_skill_selection = True
                     self.show_inventory = False
@@ -1612,6 +1899,24 @@ class ChronoGridGame:
         if self.show_shop:
             self.draw_shop()
 
+        if self.show_pause_menu:
+            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 180))
+            self.screen.blit(overlay, (0, 0))
+
+            title = FONT_TITLE.render("PAUSED", True, YELLOW)
+            self.screen.blit(title,(WIDTH // 2 - title.get_width() // 2, 200))
+            options = [
+            "R - Resume",
+            "M - Return to Main Hub",
+            "ESC - Close Menu"
+            ]
+            for index, option in enumerate(options):
+                text = FONT_BOLD.render(option, True, WHITE)
+                self.screen.blit(
+                    text,
+                    (WIDTH // 2 - text.get_width() // 2, 300 + index * 55)
+                )
         pygame.display.flip()
 
     def get_battle_skill_button(self):
