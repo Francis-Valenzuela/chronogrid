@@ -861,14 +861,14 @@ class ChronoGridGame:
             unit.animation_timer = 0
 
         # Player position
-        self.player.pixel_x = 160
+        self.player.pixel_x = 185
         self.player.pixel_y = 260
         self.player.target_pixel_x = self.player.pixel_x
         self.player.target_pixel_y = self.player.pixel_y
         self.player.facing_row = 0
 
         # Enemy position
-        self.enemy.pixel_x = 820
+        self.enemy.pixel_x = 785
         self.enemy.pixel_y = 260
         self.enemy.target_pixel_x = self.enemy.pixel_x
         self.enemy.target_pixel_y = self.enemy.pixel_y
@@ -2237,32 +2237,64 @@ class ChronoGridGame:
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
                 if self.winner:
-                    return_btn = pygame.Rect(650, 455, 430, 45)
+                    continue_btn = pygame.Rect(
+                        WIDTH // 2 - 110,
+                        HEIGHT - 100,
+                        220, 50
+                    )
 
-                    if return_btn.collidepoint(pos):
+                    if continue_btn.collidepoint(pos):
                         self.leave_battle()
                         return
                 else:
                     if (self.current_state == "PLAYER_TURN" 
                         and time.monotonic() >= self.turn_ready_time
                         and not self.player.is_moving):
-                        if 645 <= pos[0] <= 785 and 430 <= pos[1] <= 480:
+
+                        slash_btn = pygame.Rect(145, 480, 280, 40)
+                        heavy_btn = pygame.Rect(420, 480, 280, 40)
+                        heal_btn = pygame.Rect(695, 480, 280, 40)
+                        skill_btn = pygame.Rect(145, 530, 425, 40)
+                        run_btn = pygame.Rect(555, 530, 420, 40)
+
+                        if slash_btn.collidepoint(pos):
                             self.execute_battle_attack("Slash")
 
-                        elif 795 <= pos[0] <= 935 and 430 <= pos[1] <= 480:
+                        elif heavy_btn.collidepoint(pos):
                             self.execute_battle_attack("Heavy")
-                        elif 945 <= pos[0] <= 1085 and 430 <= pos[1] <= 480:
+
+                        elif heal_btn.collidepoint(pos):
                             self.execute_battle_attack("Heal")
-                        elif 645 <= pos[0] <= 860 and 490 <= pos[1] <= 540:
+
+                        elif skill_btn.collidepoint(pos):
                             ability = self.get_current_battle_ability()
 
                             if ability:
                                 self.execute_battle_attack(ability)
-                            else: 
+                            else:
                                 self.command_log.append("[SKILL] No skill unlocked yet.")
-                        elif 875 <= pos[0] <= 1085 and 490 <= pos[1] <= 540:
+
+                        elif run_btn.collidepoint(pos):
                             self.leave_battle()
-                    
+
+                        if self.equipped_skill:
+                            skill_data = self.skill_paths[self.equipped_skill]
+                            mastery = skill_data["mastery"]
+
+                            for index, (ability_name, required_mastery) in enumerate(
+                                skill_data["abilities"]
+                            ):
+                                skill_tree_btn = pygame.Rect(
+                                    145 + index * 290, 580, 280, 40
+                                )
+
+                                if skill_tree_btn.collidepoint(pos):
+                                    if mastery < required_mastery:
+                                        self.command_log.append(
+                                            f"[SKILL] {ability_name} is still locked!"
+                                        )
+                                    else:
+                                        self.execute_battle_attack(ability_name)
 
     def handle_level_up_events(self):
         for event in pygame.event.get():
@@ -2581,11 +2613,15 @@ class ChronoGridGame:
 
         theme = MAP_THEMES[self.current_map_id]
 
-        banner = pygame.Rect(120, 15, 420, 40)
+        banner = pygame.Rect(
+            WIDTH // 2 - 250, 
+            15, 500, 50
+        )
         pygame.draw.rect(self.screen, (45, 30, 55), banner, border_radius=8)
         pygame.draw.rect(self.screen, YELLOW, banner, 2, border_radius=8)
         title_surf = FONT_BOLD.render(f"🏟️ ARENA: {theme['name'].upper()} 🏟️", True, YELLOW)
-        self.screen.blit(title_surf, (banner.centerx - title_surf.get_width() // 2, banner.y + 10))
+        title_rect = title_surf.get_rect(center=banner.center)
+        self.screen.blit(title_surf, title_rect)
 
         # Standing circles based on the current map
         platform_colors = {
@@ -2600,12 +2636,12 @@ class ChronoGridGame:
         )
 
         # Player standing circle
-        p_platform = pygame.Rect(120, 390, 260, 90)
+        p_platform = pygame.Rect(100, 370, 320, 85)
         pygame.draw.ellipse(self.screen, fill_color, p_platform)
         pygame.draw.ellipse(self.screen, border_color, p_platform, 4)
 
         # Enemy standing circle
-        e_platform = pygame.Rect(670, 210, 240, 80)
+        e_platform = pygame.Rect(700, 370, 320, 85)
         pygame.draw.ellipse(self.screen, fill_color, e_platform)
         pygame.draw.ellipse(self.screen, border_color, e_platform, 4)
 
@@ -2621,30 +2657,76 @@ class ChronoGridGame:
             else:
                 pygame.draw.ellipse(self.screen, BLUE if u.is_player else RED, (px, py, 74, 74))
 
-        e_box = pygame.Rect(650, 40, 380, 95)
+        e_box = pygame.Rect(735, 65, 380, 125)
         pygame.draw.rect(self.screen, PANEL_BG, e_box, border_radius=10)
         pygame.draw.rect(self.screen, PANEL_BORDER, e_box, 2, border_radius=10)
-        self.screen.blit(FONT_BOLD.render(f"{self.enemy.name}", True, WHITE), (670, 55))
-        self.screen.blit(FONT.render(f"LVL {self.enemy.level}", True, YELLOW), (930, 55))
-        pygame.draw.rect(self.screen, (50, 50, 50), (670, 85, 340, 12))
-        e_hp_w = int(340 * max(0, self.enemy.hp / self.enemy.max_hp))
-        pygame.draw.rect(self.screen, GREEN if e_hp_w > 100 else RED, (670, 85, e_hp_w, 12))
 
-        p_box = pygame.Rect(120, 230, 380, 110)
+        self.screen.blit(
+            FONT_BOLD.render(self.enemy.name, True, WHITE), (755, 78)
+        )
+        self.screen.blit(
+            FONT.render(f"LVL {self.enemy.level}", True, YELLOW),
+            (1030, 78)
+        )
+        self.screen.blit(
+            FONT.render(
+                f"HP: {self.enemy.hp} / {self.enemy.max_hp}",
+                True, WHITE
+            ),
+            (755, 105)
+        )
+
+        e_hp_w = int(340 * max(0, self.enemy.hp / self.enemy.max_hp))
+        e_hp_w = min(340, e_hp_w)
+
+        pygame.draw.rect(
+            self.screen, (45, 45, 55),
+            (755, 132, 340, 16), border_radius=8
+        )
+
+        if e_hp_w > 0:
+            pygame.draw.rect(
+                self.screen,
+                GREEN if e_hp_w > 100 else RED,
+                (755, 132, e_hp_w, 16),
+                border_radius=8
+            )
+        
+        p_box = pygame.Rect(35, 65, 380, 125)
         pygame.draw.rect(self.screen, PANEL_BG, p_box, border_radius=10)
         pygame.draw.rect(self.screen, PANEL_BORDER, p_box, 2, border_radius=10)
-        self.screen.blit(FONT_BOLD.render(f"{self.player.name}", True, WHITE), (140, 245))
-        self.screen.blit(FONT.render(f"LVL {self.player.level}", True, YELLOW), (400, 245))
-        self.screen.blit(FONT.render(f"HP: {self.player.hp} / {self.player.max_hp}", True, WHITE), (140, 275))
+        self.screen.blit(FONT_BOLD.render(self.player.name, True, WHITE), (55, 78))
+        self.screen.blit(FONT.render(f"LVL {self.player.level}", True, YELLOW),(320, 78))
+        self.screen.blit(FONT.render(f"HP: {self.player.hp} / {self.player.max_hp}",
+                True,
+                WHITE
+            ),
+            (55, 105)
+        )
+        p_hp_w = int(340 * max(0, self.player.hp / self.player.max_hp))
+        p_hp_w = min(340, p_hp_w)
+
+        pygame.draw.rect(
+            self.screen, (45, 45, 55),
+            (55, 132, 340, 16), border_radius=8
+        )
+        if p_hp_w > 0:
+            pygame.draw.rect(
+                self.screen,
+                GREEN if p_hp_w > 100 else RED,
+                (55, 132, p_hp_w, 16),
+                border_radius=8
+            )
         if self.skill_boost_bonus > 0:
             remaining = self.get_skill_boost_remaining()
             minutes = int(remaining // 60)
             seconds = int(remaining % 60)
-            boost_text = FONT.render(f"SKILL BOOST: +{self.skill_boost_bonus} ({minutes}: {seconds: 02d})", True, YELLOW)
-            self.screen.blit(boost_text, (140, 315))
-        pygame.draw.rect(self.screen, (50, 50, 50), (140, 300, 340, 12))
-        p_hp_w = int(340 * max(0, self.player.hp / self.player.max_hp))
-        pygame.draw.rect(self.screen, GREEN if p_hp_w > 100 else RED, (140, 300, p_hp_w, 12))
+            boost_text = FONT.render(
+                f"SKILL BOOST: +{self.skill_boost_bonus} ({minutes}:{seconds:02d})",
+                True,
+                YELLOW
+            )
+            self.screen.blit(boost_text, (55, 155))
 
         for fx in self.floating_texts:
             text_surf = FONT_FX.render(fx.text, True, fx.color)
@@ -2654,43 +2736,80 @@ class ChronoGridGame:
             flash = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             flash.fill((255, 50, 50, 80))
             self.screen.blit(flash, (0, 0))
-
-        if self.current_state == "PLAYER_TURN":
-            turn_text = "YOUR TURN"
-            turn_color = GREEN
-        else:
-            turn_text = "ENEMY TURN"
-            turn_color = RED
-        turn_surface = FONT_BOLD.render(turn_text, True, turn_color)
-        self.screen.blit(turn_surface,
+        if not self.winner:
+            if self.current_state == "PLAYER_TURN":
+                turn_text = "YOUR TURN"
+                turn_color = GREEN
+            else:
+                turn_text = "ENEMY TURN"
+                turn_color = RED
+            turn_surface = FONT_BOLD.render(turn_text, True, turn_color)
+            turn_surface = pygame.transform.scale(
+                turn_surface,
             (
-        865 - turn_surface.get_width() // 2, 370
+                int(turn_surface.get_width() * 1.8),
+                int(turn_surface.get_height() * 1.8)
             )
         )
+            self.screen.blit(
+                turn_surface,
+                ( WIDTH // 2 - turn_surface.get_width() // 2,
+                HEIGHT // 2 - turn_surface.get_height() //2
 
-        menu_box = pygame.Rect(630, 410, 470, 270)
+                )
+            )
+
+        menu_box = pygame.Rect(120, 460, 910, 240)
         pygame.draw.rect(self.screen, PANEL_BG, menu_box, border_radius=10)
         pygame.draw.rect(self.screen, PANEL_BORDER, menu_box, 2, border_radius=10)
 
         if self.winner:
-            self.screen.blit(FONT_BOLD.render("✨ PUMILI NG PORTAL NA PUPUNTAHAN:", True, YELLOW), (650, 425))
-            for idx, (p_id, p_data) in enumerate(MAP_THEMES.items()):
-                p_btn = pygame.Rect(650, 455 + idx * 52, 430, 45)
-                can_enter = self.player.level >= p_data["required_level"]
-                pygame.draw.rect(self.screen, (50, 100, 140) if can_enter else (70, 40, 40), p_btn, border_radius=6)
-                pygame.draw.rect(self.screen, YELLOW if can_enter else PANEL_BORDER, p_btn, 2, border_radius=6)
-                txt_label = f"Portal {p_id}: {p_data['name']}" if can_enter else f"Locked: {p_data['name']} (Lvl {p_data['required_level']} needed)"
-                self.screen.blit(FONT_BOLD.render(txt_label, True, WHITE if can_enter else (180, 140, 140)),
-                                 (p_btn.x + 12, p_btn.y + 12))
+            if self.enemy.hp <= 0:
+                result_text = "VICTORY"
+                result_color = (50, 220, 80)
+
+            else: 
+                result_text = "DEFEAT"
+                result_color = (230, 65, 65)
+            
+            result_surface = FONT_BOLD.render(result_text, True, result_color)
+            result_surface = pygame.transform.scale(
+                result_surface,
+                (result_surface.get_width() * 2,
+                 result_surface.get_height() * 2)
+            )
+            result_rect = result_surface.get_rect(
+                center=(WIDTH // 2, HEIGHT //2)
+            )
+            self.screen.blit(result_surface, result_rect)
+
+            continue_btn = pygame.Rect(
+                WIDTH // 2 - 110,
+                HEIGHT - 100, 
+                220, 50
+            )
+
+            pygame.draw.rect(
+                self.screen, (50, 100, 140), continue_btn, border_radius=8
+            )
+            pygame.draw.rect(
+                self.screen, YELLOW, continue_btn, 2, border_radius=8
+            )
+
+            continue_text = FONT_BOLD.render("CONTINUE", True, WHITE)
+            self.screen.blit(
+                continue_text, continue_text.get_rect(center=continue_btn.center)
+            )
+
         else:
             skills = [
-                ("Slash", "Basic Slash", 645, 430, 140),
-                ("Heavy", "Heavy Strike", 795, 430, 140),
-                ("Heal", "Holy Heal", 945, 430, 140),
+                ("Slash", "Basic Slash", 145, 480, 260),
+                ("Heavy", "Heavy Strike", 435, 480, 260),
+                ("Heal", "Holy Heal", 725, 480, 260),
             ]
 
             for s_key, s_name, bx, by, bw in skills:
-                btn = pygame.Rect(bx, by, bw, 50)
+                btn = pygame.Rect(bx, by, bw, 40)
                 if s_key == "Heal" and self.heal_cooldown > 0:
                     button_color = (65, 65, 65)
                     border_color = (120, 120, 120)
@@ -2702,78 +2821,98 @@ class ChronoGridGame:
                     button_label = s_name
                     text_color = WHITE
 
-                pygame.draw.rect(self.screen, button_color, btn, border_radius=6)
-                pygame.draw.rect(self.screen, border_color, btn, 2, border_radius=6)
+                pygame.draw.rect(self.screen, button_color, btn, border_radius=8)
+                pygame.draw.rect(self.screen, border_color, btn, 2, border_radius=8)
 
-                text = FONT_BOLD.render(button_label, True, text_color)
+                button_text = FONT_BOLD.render(button_label, True, text_color)
                 self.screen.blit(
-                    text,
-                    (btn.centerx - text.get_width() // 2,
-                    btn.centery - text.get_height() // 2)
+                    button_text,
+                    (btn.centerx - button_text.get_width() // 2,
+                    btn.centery - button_text.get_height() // 2)
                 )
 
-                text = FONT_BOLD.render(s_name, True, WHITE)
-                self.screen.blit(
-                    text,
-                    (btn.centerx - text.get_width() // 2,
-                     btn.centery - text.get_height() // 2)
-                )
-
-                skill_btn = pygame.Rect(645, 490, 215, 50)
+                skill_btn = pygame.Rect(145, 530, 420, 40)
                 if self.equipped_skill:
                     pygame.draw.rect(
-                        self.screen, (100, 65, 150),
-                        skill_btn,
-                        border_radius=6
-                    )
-
-                    pygame.draw.rect(self.screen, YELLOW, skill_btn, 2, border_radius=6)
+                    self.screen, (100, 65, 150),
+                    skill_btn, border_radius=8
+                )
+                    pygame.draw.rect(
+                    self.screen, YELLOW,
+                    skill_btn, 2, border_radius=8
+                )
                     skill_label = self.get_battle_skill_button()
                     skill_text = FONT_BOLD.render(skill_label, True, WHITE)
                     self.screen.blit(
-                        skill_text, 
+                        skill_text,
                         (
                             skill_btn.centerx - skill_text.get_width() // 2,
                             skill_btn.y + 5
                         )
+                    )  
+                else:
+                    pygame.draw.rect(
+                        self.screen, (65, 65, 65),
+                        skill_btn, border_radius=8
                     )
-
-                    if self.equipped_skill in self.mastered_skills:
-                        mastery_label = "MASTERED"
-                    else:
-                        if self.equipped_skill:
-                            mastery = self.skill_paths[self.equipped_skill]["mastery"]
-
-                            if mastery >= 10:
-                                mastery_label = "MASTERED"
-                            else:
-                                mastery_label = f" Mastery: {mastery}/10"
-                        else:
-                            mastery_label = "No Skill Equipped"
-
-                    mastery_text = FONT.render(mastery_label, True, YELLOW)
+                    pygame.draw.rect(
+                        self.screen, PANEL_BORDER,
+                        skill_btn, 2, border_radius=8
+                    )
+                    no_skill_text = FONT_BOLD.render("No Equipped Skill", True, WHITE)
                     self.screen.blit(
-                        mastery_text,
+                        no_skill_text,
                         (
-                            skill_btn.centerx - mastery_text.get_width() // 2, 
-                            skill_btn.y + 28
+                            skill_btn.centerx - no_skill_text.get_width() // 2,
+                            skill_btn.centery - no_skill_text.get_height() // 2
                         )
                     )
-                else:
-                    pygame.draw.rect(self.screen, (65, 65, 65), skill_btn, border_radius=6)
-                    self.screen.blit(
-                        FONT_BOLD.render("No Equipped Skill", True, WHITE),
-                        (skill_btn.x + 30, skill_btn.y + 14)
-                    )
-                run_btn = pygame.Rect(875, 490, 210, 50)
-                pygame.draw.rect(self.screen, (120, 55, 55), run_btn, border_radius=6)
+                run_btn = pygame.Rect(585, 530, 420, 40)
+
+                pygame.draw.rect(self.screen, (120, 55, 55), run_btn, border_radius=8)
+                pygame.draw.rect(self.screen, PANEL_BORDER,run_btn, 2, border_radius=8)
                 run_text = FONT_BOLD.render("Run / Retreat", True, WHITE)
                 self.screen.blit(
-                    run_text, 
+                    run_text,
                     (
                         run_btn.centerx - run_text.get_width() // 2,
-                        run_btn.centery - run_text.get_height() //2
+                        run_btn.centery - run_text.get_height() // 2
                     )
                 )
+            # Equipped Skill Path Preview
+            if self.equipped_skill:
+                skill_data = self.skill_paths[self.equipped_skill]
+                mastery = skill_data["mastery"]
 
+                for index, (ability_name, required_mastery) in enumerate(
+                    skill_data["abilities"]
+                ):
+                    bx = 145 + index * 290
+
+                    skill_tree_btn = pygame.Rect(bx, 580, 280, 40)
+
+                    if mastery >= required_mastery:
+                        button_color = (45, 90, 65)
+                        status = "AVAILABLE"
+                    else:
+                        button_color = (65, 65, 65)
+                        status = "LOCKED"
+
+                    pygame.draw.rect(
+                        self.screen, button_color,
+                        skill_tree_btn, border_radius=8
+                    )
+                    pygame.draw.rect(
+                        self.screen, PANEL_BORDER,
+                        skill_tree_btn, 2, border_radius=8
+                    )
+
+                    button_text = FONT.render(
+                        f"{ability_name} - {status}", True, WHITE
+                    )
+
+                    self.screen.blit(
+                        button_text,
+                        button_text.get_rect(center=skill_tree_btn.center)
+                    )
         pygame.display.flip()
