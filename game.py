@@ -565,6 +565,177 @@ class ChronoGridGame:
             (center_x - close_text.get_width() // 2, 
              center_y + radius + 65)
         )
+    
+    def draw_character_status(self):
+        panel_x = WIDTH - STATUS_PANEL_WIDTH
+        panel = pygame.Rect(panel_x, 0, STATUS_PANEL_WIDTH, HEIGHT)
+
+        # Panel background
+        pygame.draw.rect(self.screen, (20, 27, 42), panel)
+        pygame.draw.line(
+            self.screen, (160, 135, 85),
+            (panel_x, 0), (panel_x, HEIGHT), 3
+        )
+
+        x = panel_x + 20
+        y = 20
+        content_width = STATUS_PANEL_WIDTH - 40
+
+        # Panel title
+        title = FONT_BOLD.render("CHARACTER STATUS", True, YELLOW)
+        self.screen.blit(title, (x, y))
+        y += 45
+
+        # Character portrait
+        portrait = self.selection_sprites.get(self.selected_gender)
+        if portrait:
+            portrait = pygame.transform.scale(portrait, (100, 100))
+            self.screen.blit(portrait, (panel_x + 100, y))
+
+        y += 110
+
+        # Character name and level
+        name = FONT_BOLD.render(self.player.name, True, WHITE)
+        self.screen.blit(name, (x, y))
+        y += 25
+
+        level = FONT.render(
+            f"LEVEL {self.player.level}", True, YELLOW
+        )
+        self.screen.blit(level, (x, y))
+        y += 40
+
+        # HP BAR
+        hp = max(0, self.player.hp)
+        max_hp = max(1, self.player.max_hp)
+        hp_ratio = min(hp / max_hp, 1)
+
+        hp_text = FONT_BOLD.render(
+            f"HEALTH: {hp}/{max_hp}", True, (255, 120, 120)
+        )
+        self.screen.blit(hp_text, (x, y))
+        y += 25
+
+        bar_rect = pygame.Rect(x, y, content_width, 12)
+        pygame.draw.rect(self.screen, (65, 40, 45), bar_rect)
+        pygame.draw.rect(
+            self.screen, (220, 65, 75),
+            (x, y, int(content_width * hp_ratio), 12)
+        )
+        y += 35
+
+        # EXP BAR
+        exp = max(0, self.player.exp)
+        exp_required = max(1, self.player.exp_to_next_level)
+        exp_ratio = min(exp / exp_required, 1)
+
+        exp_text = FONT_BOLD.render(
+            f"EXP: {exp}/{exp_required}", True, (240, 205, 100)
+        )
+        self.screen.blit(exp_text, (x, y))
+        y += 25
+
+        pygame.draw.rect(
+            self.screen, (65, 55, 35),
+            (x, y, content_width, 12)
+        )
+        pygame.draw.rect(
+            self.screen, (230, 185, 65),
+            (x, y, int(content_width * exp_ratio), 12)
+        )
+        y += 40
+
+        # EQUIPMENT
+        pygame.draw.line(
+        self.screen, (90, 105, 125),
+            (x, y), (x + content_width, y), 1
+        )
+        y += 15
+
+        heading = FONT_BOLD.render("EQUIPMENT", True, YELLOW)
+        self.screen.blit(heading, (x, y))
+        y += 30
+
+        weapon = FONT.render(
+            f"Weapon: {self.player.weapon or 'None'}", True, WHITE
+        )
+        self.screen.blit(weapon, (x, y))
+        y += 25
+
+        armor = FONT.render(
+            f"Armor: {self.player.armor or 'None'}", True, WHITE
+        )
+        self.screen.blit(armor, (x, y))
+        y += 40
+
+        # ATTRIBUTES
+        pygame.draw.line(
+            self.screen, (90, 105, 125),
+            (x, y), (x + content_width, y), 1
+        )
+        y += 15
+
+        heading = FONT_BOLD.render("ATTRIBUTES", True, YELLOW)
+        self.screen.blit(heading, (x, y))
+        y += 30
+
+        stats = [
+            ("Attack", self.player.attack_power + self.player.weapon_bonus),
+            ("Defense", self.player.defense + self.player.armor_bonus),
+            ("Skill Power", self.get_effective_skill_power())
+        ]
+
+        for stat_name, value in stats:
+            stat_text = FONT.render(
+                f"{stat_name}: {value}", True, WHITE
+            )
+            self.screen.blit(stat_text, (x, y))
+            y += 25
+
+        y += 15
+
+        # EQUIPPED SKILL
+        pygame.draw.line(
+            self.screen, (90, 105, 125),
+            (x, y), (x + content_width, y), 1
+        )
+        y += 15
+
+        heading = FONT_BOLD.render("EQUIPPED SKILL", True, YELLOW)
+        self.screen.blit(heading, (x, y))
+        y += 30
+
+        if self.equipped_skill:
+            skill_text = FONT.render(
+                self.equipped_skill, True, (100, 200, 255)
+            )
+            self.screen.blit(skill_text, (x, y))
+            y += 25
+    
+            skill_data = self.skill_paths.get(self.equipped_skill, {})
+            mastery = skill_data.get("mastery", 0)
+
+            mastery_text = FONT.render(
+                f"Mastery: {mastery}/10", True, WHITE
+            )
+            self.screen.blit(mastery_text, (x, y))
+            y += 25
+
+            mastery_ratio = min(mastery / 10, 1)
+
+            pygame.draw.rect(
+                self.screen, (50, 55, 70),
+                (x, y, content_width, 10)
+            )
+            pygame.draw.rect(
+                self.screen, (80, 170, 230),
+                (x, y, int(content_width * mastery_ratio), 10)
+            )
+        else:
+            none_text = FONT.render(
+                "No skill equipped", True, (170, 170, 170)
+            )
+            self.screen.blit(none_text, (x, y))
 
     def gain_exp(self, amount):
         self.player.exp += amount
@@ -690,15 +861,15 @@ class ChronoGridGame:
             unit.animation_timer = 0
 
         # Player position
-        self.player.pixel_x = 175
-        self.player.pixel_y = 315
+        self.player.pixel_x = 160
+        self.player.pixel_y = 260
         self.player.target_pixel_x = self.player.pixel_x
         self.player.target_pixel_y = self.player.pixel_y
         self.player.facing_row = 0
 
         # Enemy position
-        self.enemy.pixel_x = 715
-        self.enemy.pixel_y = 125
+        self.enemy.pixel_x = 820
+        self.enemy.pixel_y = 260
         self.enemy.target_pixel_x = self.enemy.pixel_x
         self.enemy.target_pixel_y = self.enemy.pixel_y
         self.enemy.facing_row = 1  # Face left
@@ -750,6 +921,19 @@ class ChronoGridGame:
 
         tile = self.pending_tile_event
         self.pending_tile_event = None
+        portal = MAP_THEMES[self.current_map_id].get("portal")
+
+        if portal and tile == portal:
+            next_map_id = self.current_map_id + 1
+            if next_map_id in MAP_THEMES:
+                required_level = MAP_THEMES[next_map_id]["required_level"]
+                if self.player.level >= required_level:
+                    self.command_log.append("[PORTAL] Entering Next Area!")
+                    self.respawn_or_next_map(next_map_id)
+                else:
+                    self.command_log.append(
+                        f"[PORTAL] You need Level {required_level} to enter!"
+                    )
 
         tile_key = (self.current_map_id, tile[0], tile[1])
         saved_encounter = self.tile_encounters.get(tile_key)
@@ -1729,43 +1913,10 @@ class ChronoGridGame:
                 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
-                stats_btn = pygame.Rect(650, 440, 100, 36)
-                inventory_btn = pygame.Rect(758, 440, 100, 36)
-                shop_btn = pygame.Rect(866, 440, 100, 36)
-                upgrade_btn = pygame.Rect(974, 440, 106, 36)
-
-                if stats_btn.collidepoint(pos):
-                    self.show_stats = not self.show_stats
-                    self.show_inventory = False
-                    return
-                elif inventory_btn.collidepoint(pos):
-                    self.show_inventory = True
-                    self.show_stats = False
-                    return
-                elif upgrade_btn.collidepoint(pos):
-                    if self.player.upgrade_points > 0:
-                        self.game_state = "LEVEL_UP"
-                    else:
-                        self.command_log.append("[UPGRADE] No upgrade points available.")
-                elif shop_btn.collidepoint(pos):
-                    self.open_shop()
-                    return
-
-                undo_btn = pygame.Rect(650, 395, 430, 38)
-                if undo_btn.collidepoint(pos):
-                    self.undo_last_move()
-                    return
-
-                if 650 <= pos[0] <= 1080:
-                    for m_id in MAP_THEMES.keys():
-                        p_btn = pygame.Rect(650, 185 + (m_id - 1) * 62, 430, 48)
-                        if p_btn.collidepoint(pos):
-                            self.respawn_or_next_map(m_id)
-                            return
 
                 if not self.player.is_moving:
-                    gx = (pos[0] - GRID_OFFSET_X) // TILE_SIZE
-                    gy = (pos[1] - GRID_OFFSET_Y) // TILE_SIZE
+                    gx = (pos[0] - GRID_OFFSET_X) // TILE_WIDTH
+                    gy = (pos[1] - GRID_OFFSET_Y) // TILE_HEIGHT
                     if 0 <= gx < GRID_SIZE and 0 <= gy < GRID_SIZE:
                         if not self.grid_map.is_obstacle(gx, gy):
                             path = Pathfinder.search(
@@ -1782,6 +1933,132 @@ class ChronoGridGame:
         self.update_passive_regeneration()
         self.resolve_title_event()
 
+    
+    def draw_map_decoration(self, rect, x, y):
+        """Draw deterministic, map-specific environmental decorations."""
+        seed = (
+            x * 73856093 +
+            y * 19349663 +
+            self.current_map_id * 83492791
+        ) % 100
+
+        cx, cy = rect.center
+
+        # ENCHANTED FOREST
+        if self.current_map_id == 1:
+
+            # Bushes
+            if seed < 12:
+                pygame.draw.circle(
+                    self.screen, (25, 85, 40),
+                    (cx - 7, cy + 5), 9
+                )
+                pygame.draw.circle(
+                    self.screen, (35, 115, 50),
+                    (cx + 4, cy), 10
+                )
+                pygame.draw.circle(
+                    self.screen, (45, 135, 60),
+                    (cx - 2, cy - 5), 7
+                )
+
+            # Flowers
+            elif seed < 28:
+                flower_colors = [
+                    (255, 210, 100),
+                    (255, 130, 160),
+                    (180, 150, 255),
+                    (255, 255, 220)
+                ]
+
+                color = flower_colors[(x + y) % len(flower_colors)]
+
+                pygame.draw.circle(
+                    self.screen, color,
+                    (cx, cy), 4
+                )
+                pygame.draw.circle(
+                    self.screen, (255, 240, 150),
+                    (cx, cy), 2
+                )
+
+            # Small stones
+            elif seed < 35:
+                pygame.draw.ellipse(
+                    self.screen, (115, 125, 110),
+                    (cx - 9, cy + 8, 15, 8)
+                )
+
+        # SHADOW DUNGEONS
+        elif self.current_map_id == 2:
+
+            # Dungeon rubble
+            if seed < 18:
+                pygame.draw.polygon(
+                    self.screen, (100, 100, 125),
+                    [
+                        (cx - 12, cy + 10),
+                        (cx - 5, cy - 5),
+                        (cx + 8, cy - 3),
+                        (cx + 13, cy + 9)
+                    ]
+                )
+
+                pygame.draw.line(
+                    self.screen, (140, 140, 165),
+                    (cx - 5, cy - 2),
+                    (cx + 5, cy + 5), 2
+                )
+
+            # Glowing crystals
+            elif seed < 25:
+                pygame.draw.polygon(
+                    self.screen, (65, 100, 180),
+                    [
+                        (cx, cy - 15),
+                        (cx + 8, cy - 3),
+                        (cx + 5, cy + 12),
+                        (cx - 5, cy + 12),
+                        (cx - 8, cy - 3)
+                    ]
+                )
+
+                pygame.draw.line(
+                    self.screen, (140, 190, 255),
+                    (cx, cy - 12),
+                    (cx, cy + 7), 2
+                )
+
+        # VOLCANIC REALM
+        elif self.current_map_id == 3:
+
+            # Volcanic rocks
+            if seed < 20:
+                pygame.draw.ellipse(
+                    self.screen, (45, 35, 35),
+                    (cx - 12, cy - 5, 24, 15)
+                )
+
+                pygame.draw.line(
+                    self.screen, (100, 55, 40),
+                    (cx - 6, cy),
+                    (cx + 5, cy - 2), 2
+                )
+
+            # Small lava cracks
+            elif seed < 29:
+                pygame.draw.line(
+                    self.screen, (190, 65, 20),
+                    (cx - 10, cy - 5),
+                    (cx, cy + 2), 3
+                )
+
+                pygame.draw.line(
+                    self.screen, (255, 125, 20),
+                    (cx, cy + 2),
+                    (cx + 10, cy - 7), 2
+                )
+
     def render_overworld(self):
         self.screen.fill((20, 24, 33))
         theme = MAP_THEMES[self.current_map_id]
@@ -1789,10 +2066,10 @@ class ChronoGridGame:
         for y in range(GRID_SIZE):
             for x in range(GRID_SIZE):
                 rect = pygame.Rect(
-                    GRID_OFFSET_X + x * TILE_SIZE,
-                    GRID_OFFSET_Y + y * TILE_SIZE,
-                    TILE_SIZE - 2,
-                    TILE_SIZE - 2
+                    GRID_OFFSET_X + x * TILE_WIDTH,
+                    GRID_OFFSET_Y + y * TILE_HEIGHT,
+                    TILE_WIDTH - 2,
+                    TILE_HEIGHT - 2
                 )
                 if self.grid_map.is_obstacle(x, y):
                     center_x, center_y = rect.centerx, rect.centery
@@ -1809,11 +2086,58 @@ class ChronoGridGame:
                         pygame.draw.rect(self.screen, theme["obstacle_color"], rect)
                         pygame.draw.ellipse(self.screen, theme["lava_color"], (center_x - 16, center_y - 8, 32, 16))
                 else:
-                    tile_col = theme["bg_grass"] if (x + y) % 2 == 0 else theme["bg_alt"]
+                    tile_col = (theme["bg_grass"] if (x + y) % 2 == 0 else theme["bg_alt"])
                     pygame.draw.rect(self.screen, tile_col, rect)
-
+                    detail_color = tuple(
+                        max(0, channel - 12) for channel in tile_col
+                    )
+                    light_color = tuple(
+                        min(255, channel + 18) for channel in tile_col
+                    )
+                    if self.current_map_id == 1:
+                        if (x * 7 + y * 3) % 4 == 0:
+                            pygame.draw.line(
+                                self.screen, light_color,
+                                (rect.x + 12, rect.y + 35),
+                                (rect.x + 9, rect.y + 29), 2
+                            )
+                            pygame.draw.line(
+                                self.screen, light_color,
+                                (rect.x + 12, rect.y + 35),
+                                (rect.x + 16, rect.y + 28), 2
+                            )
+                        if (x * 5 + y * 11) % 13 == 0:
+                            flower_x = rect.x + TILE_WIDTH // 2
+                            flower_y = rect.y + TILE_HEIGHT // 2
+                            pygame.draw.circle(
+                                self.screen, (255, 220, 120),
+                                (flower_x, flower_y), 3
+                            )
+                            pygame.draw.circle(
+                                self.screen, WHITE,
+                                (flower_x, flower_y), 1
+                            )
+                    elif self.current_map_id == 2:
+                        if (x * 3 + y * 5) % 4 == 0:
+                            pygame.draw.line(
+                                self.screen, detail_color,
+                                (rect.x + 10, rect.y + 15),                                
+                                (rect.x + 25, rect.y + 25), 2
+                                )
+                    elif self.current_map_id == 3:
+                        if (x * 7 + y * 3) % 5 == 0:
+                            pygame.draw.line(
+                                self.screen, (180, 65, 25),
+                                (rect.x + 10, rect.y + 35), 
+                                (rect.x + 22, rect.y + 25), 3
+                            )
+                    if not self.grid_map.is_obstacle(x, y):
+                        if (x, y) != (self.player.x, self.player.y):
+                            self.draw_map_decoration(rect, x, y)    
+                    
+                        
         # Render Units using Sprite Sheet Frames
-        tile_sprite_size = (TILE_SIZE - 8, TILE_SIZE - 8)
+        tile_sprite_size = (TILE_HEIGHT - 8, TILE_WIDTH - 8)
         for u in self.units:
             rect = pygame.Rect(u.pixel_x + 4, u.pixel_y + 4, tile_sprite_size[0], tile_sprite_size[1])
             bob_offset = int(math.sin(u.walk_frame * math.pi) * 3) if u.is_moving else 0
@@ -1825,71 +2149,33 @@ class ChronoGridGame:
             else:
                 pygame.draw.ellipse(self.screen, BLUE if u.is_player else RED, char_rect)
 
-        sidebar = pygame.Rect(630, 60, 470, 600)
-        pygame.draw.rect(self.screen, PANEL_BG, sidebar, border_radius=10)
-        pygame.draw.rect(self.screen, PANEL_BORDER, sidebar, 2, border_radius=10)
-        self.screen.blit(FONT_TITLE.render(f"MAP: {theme['name'].upper()}", True, YELLOW), (650, 75))
-        self.screen.blit(FONT.render(f"Lvl: {self.player.level} | Kalaban: {theme['enemy_name']}", True, WHITE),
-                         (650, 130))
+        
+        info_panel = pygame.Surface((330, 75), pygame.SRCALPHA)
+        info_panel.fill((15, 20, 35, 190))
+        self.screen.blit(info_panel, (12, 12))
+        map_text = FONT_BOLD.render(theme["name"].upper(), True, YELLOW)
+        self.screen.blit(map_text, (25, 20))
+        level_text = FONT.render(f"Level: {self.player.level}", True, WHITE)
+        self.screen.blit(level_text, (25, 48))
+        
+        notification_panel = pygame.Surface((420, 105), pygame.SRCALPHA)
+        notification_panel.fill((15, 20, 35, 185))
+        self.screen.blit(notification_panel, (12, HEIGHT - 117))
 
-        self.screen.blit(FONT_BOLD.render("🔒 Portals:", True, GREEN), (650, 155))
-        for m_id, m_data in MAP_THEMES.items():
-            p_btn = pygame.Rect(650, 182 + (m_id - 1) * 60, 430, 48)
-            is_active = (self.current_map_id == m_id)
-            can_enter = self.player.level >= m_data["required_level"]
+        for index, msg in enumerate(self.command_log[-3:]):
+            max_width = 390
+            display_msg = msg
 
-            btn_color = (60, 120, 80) if is_active else ((50, 50, 70) if can_enter else (70, 40, 40))
-            pygame.draw.rect(self.screen, btn_color, p_btn, border_radius=6)
-            pygame.draw.rect(self.screen, YELLOW if is_active else PANEL_BORDER, p_btn, 2, border_radius=6)
+            while FONT.size(display_msg)[0] > max_width and len(display_msg) > 3:
+                display_msg = display_msg[:-4] + "..."
 
-            status_txt = f"Portal {m_id}: {m_data['name']}" if can_enter else f"Locked: {m_data['name']} (Lvl {m_data['required_level']})"
-            self.screen.blit(FONT_BOLD.render(status_txt, True, WHITE if can_enter else (180, 140, 140)),
-                             (p_btn.x + 12, p_btn.y + 14))
-
-        undo_btn = pygame.Rect(650, 395, 430, 38)
-        pygame.draw.rect(self.screen, (100, 70, 40), undo_btn, border_radius=6)
-        pygame.draw.rect(self.screen, YELLOW, undo_btn, 2, border_radius=6)
-        self.screen.blit(FONT_BOLD.render("↩️ [U] Undo Last Move (Ibalik ang Galaw)", True, WHITE),
-                         (undo_btn.x + 12, undo_btn.y + 10))
-
-        inventory = sum(self.inventory.items.values())
-        buttons = [
-            (pygame.Rect(650, 440, 100, 36), "STATS"),
-            (pygame.Rect(758, 440, 100, 36), "INVENTORY"),
-            (pygame.Rect(866, 440, 100, 36), "SHOP"),
-            (pygame.Rect(950, 440, 130, 36), "UPGRADES")
-        ]
-        mouse_pos = pygame.mouse.get_pos()
-
-        for rect, label in buttons:
-            hovered = rect.collidepoint(mouse_pos)
-            color = (70, 110, 160) if hovered else (45, 65, 95)
-
-            pygame.draw.rect(self.screen, color, rect, border_radius=6)
-            pygame.draw.rect(self.screen, YELLOW, rect, 2, border_radius=6)
-            text = FONT_BOLD.render(label, True, WHITE)
+            notification = FONT.render(display_msg, True, WHITE)
             self.screen.blit(
-                text, 
-                (rect.centerx - text.get_width() // 2, 
-                 rect.centery - text.get_height() // 2)
+                notification,
+                (25, HEIGHT - 105 + index * 28)
             )
-        inventory = sum(self.inventory.items.values())
-        self.screen.blit( 
-            FONT_BOLD.render(
-                f"Gold: {self.inventory.gold} | Items: {inventory}", 
-                True, YELLOW
-            ),
-            (650, 485)
-        )
-        log_y = 515
 
-        for msg in self.command_log[-5:]:
-            self.screen.blit(
-                FONT.render(msg, True, (225, 225, 225)),
-                (650, log_y)
-            )
-            log_y += 32
-
+        self.draw_character_status()
         if self.show_inventory:
             self.draw_inventory()
         if self.show_stats:
@@ -1956,15 +2242,6 @@ class ChronoGridGame:
                     if return_btn.collidepoint(pos):
                         self.leave_battle()
                         return
-                    
-                    for idx, (p_id, p_data) in enumerate(MAP_THEMES.items()):
-                        p_btn = pygame.Rect(650, 510 + idx * 52, 430, 45)
-
-                        if p_btn.collidepoint(pos):
-                            if self.player.level >= p_data["required_level"]:
-                                self.respawn_or_next_map(p_id)
-                            else:
-                                self.command_log.append(f"Kailangan mo ng Level {p_data['required_level']}!")
                 else:
                     if (self.current_state == "PLAYER_TURN" 
                         and time.monotonic() >= self.turn_ready_time

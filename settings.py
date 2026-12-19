@@ -21,10 +21,14 @@ pygame.init()
 WIDTH, HEIGHT = 1150, 720
 
 GRID_SIZE = 10
-TILE_SIZE = 54
+TILE_SIZE = 72
+TILE_WIDTH = TILE_SIZE
+TILE_HEIGHT = TILE_SIZE
 
-GRID_OFFSET_X = 60
-GRID_OFFSET_Y = 60
+STATUS_PANEL_WIDTH = 300
+MAP_AREA_WIDTH = WIDTH - STATUS_PANEL_WIDTH
+GRID_OFFSET_X = (MAP_AREA_WIDTH - (GRID_SIZE * TILE_SIZE)) // 2
+GRID_OFFSET_Y = 0
 
 
 # ==========================================
@@ -73,6 +77,7 @@ MAP_THEMES = {
         "enemy_level": 1,
         "enemy_hp": 60,
         "enemy_atk": 7,
+        "portal": (8,8),
         "obstacles": [
             (3, 3), (3, 4), (5, 2), (6, 7),
             (2, 7), (7, 2), (1, 5), (8, 5)
@@ -91,6 +96,7 @@ MAP_THEMES = {
         "enemy_level": 6,
         "enemy_hp": 130,
         "enemy_atk": 15,
+        "portal": (8,8),
         "obstacles": [
             (2, 2), (2, 3), (2, 4), (7, 5),
             (7, 6), (4, 7), (5, 7), (5, 2)
@@ -109,6 +115,7 @@ MAP_THEMES = {
         "enemy_level": 8,
         "enemy_hp": 200,
         "enemy_atk": 20,
+        "portal": (8,8),
         "obstacles": [
             (4, 4), (4, 5), (5, 4), (5, 5),
             (1, 8), (8, 1), (2, 2), (7, 7)

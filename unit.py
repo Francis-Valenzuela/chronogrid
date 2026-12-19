@@ -1,7 +1,7 @@
 import pygame
 import os
 
-from settings import GRID_OFFSET_X, GRID_OFFSET_Y, TILE_SIZE, CHARACTERS_DIR
+from settings import GRID_OFFSET_X, GRID_OFFSET_Y, TILE_WIDTH, TILE_HEIGHT, CHARACTERS_DIR
 
 
 # 3. Unit Class (Integrated Sprite Sheet Slicer + Single Image Fallback)
@@ -10,8 +10,8 @@ class Unit:
         self.name = name
         self.x = x
         self.y = y
-        self.pixel_x = GRID_OFFSET_X + x * TILE_SIZE
-        self.pixel_y = GRID_OFFSET_Y + y * TILE_SIZE
+        self.pixel_x = GRID_OFFSET_X + x * TILE_WIDTH
+        self.pixel_y = GRID_OFFSET_Y + y * TILE_HEIGHT
 
         self.is_player = is_player
         self.gender = gender
@@ -115,8 +115,8 @@ class Unit:
     def set_position(self, x, y):
         self.x = x
         self.y = y
-        self.pixel_x = GRID_OFFSET_X + x * TILE_SIZE
-        self.pixel_y = GRID_OFFSET_Y + y * TILE_SIZE
+        self.pixel_x = GRID_OFFSET_X + x * TILE_WIDTH
+        self.pixel_y = GRID_OFFSET_Y + y * TILE_HEIGHT
         self.target_pixel_x = self.pixel_x
         self.target_pixel_y = self.pixel_y
 
@@ -128,8 +128,8 @@ class Unit:
 
         self.x = x
         self.y = y
-        self.target_pixel_x = GRID_OFFSET_X + x * TILE_SIZE
-        self.target_pixel_y = GRID_OFFSET_Y + y * TILE_SIZE
+        self.target_pixel_x = GRID_OFFSET_X + x * TILE_WIDTH
+        self.target_pixel_y = GRID_OFFSET_Y + y * TILE_HEIGHT
         self.is_moving = True
 
     def trigger_attack_animation(self, skill="Slash"):
