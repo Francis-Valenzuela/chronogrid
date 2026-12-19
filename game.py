@@ -865,7 +865,7 @@ class ChronoGridGame:
         self.player.pixel_y = 260
         self.player.target_pixel_x = self.player.pixel_x
         self.player.target_pixel_y = self.player.pixel_y
-        self.player.facing_row = 0
+        self.player.facing_row = 3
 
         # Enemy position
         self.enemy.pixel_x = 785
