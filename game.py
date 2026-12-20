@@ -524,8 +524,8 @@ class ChronoGridGame:
             if value > 0:
                 ratio = max(ratio, 0.55)
 
-            x = center_x + math.cos(angle) * ratio
-            y = center_y + math.sin(angle) * ratio
+            x = center_x + math.cos(angle) * radius * ratio
+            y = center_y + math.sin(angle) * radius * ratio
             points.append((x,y))
 
         outer_points = []
